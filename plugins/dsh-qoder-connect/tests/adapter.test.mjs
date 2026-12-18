@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Context } from "@deepseek-ai/cordis";
+import { evaluatePluginCompatibility } from "@deepseek-ai/dsh-app-boot";
 import LlmRuntime, { BlockAssembler, createUserMessage, resolveRetryPolicy } from "@deepseek-ai/dsh-llm";
+import manifest from "../package.json" with { type: "json" };
 import { Config, createQoderAdapter } from "../lib/index.js";
 import { createQoderClient, createQoderShim, qoderDecodeBody } from "../lib/protocol.js";
 import { createPrivacyFilter } from "../lib/privacy-filter.js";
@@ -23,6 +25,10 @@ function adapterOf(config) {
     ctx: { get: () => undefined },
   });
 }
+
+test("the host admits the Qoder bundle without a version exemption", () => {
+  assert.equal(evaluatePluginCompatibility(manifest), undefined);
+});
 
 test("retry policy is optional and preserves host defaults when omitted", () => {
   assert.doesNotThrow(() => Config({}));

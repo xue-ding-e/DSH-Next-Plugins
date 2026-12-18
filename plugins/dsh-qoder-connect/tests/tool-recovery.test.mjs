@@ -7,7 +7,6 @@ import SessionStore from "@deepseek-ai/dsh-session";
 import SessionProjectionRegistry from "@deepseek-ai/dsh-session-projection";
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
 import ToolRuntime, { defineTool } from "@deepseek-ai/dsh-tools";
-import * as NativeToolExecutor from "@deepseek-ai/dsh-tool-executor-native";
 import AgentRegistry from "@deepseek-ai/dsh-agent";
 import AgentLoop from "@deepseek-ai/dsh-agent-loop";
 import { createQoderAdapter } from "../lib/index.js";
@@ -36,7 +35,10 @@ test("AgentLoop continues after unknown markers and malformed JSON, then runs co
   await ctx.plugin(SessionProjectionRegistry);
   await ctx.plugin(SystemPrompt, { personaPrefix: "" });
   await ctx.plugin(ToolRuntime);
-  await ctx.plugin(NativeToolExecutor);
+  const nativeTools = typeof ctx.tools.setRoot === "function"
+    ? await import("@deepseek-ai/dsh-tool-registry-native")
+    : await import("@deepseek-ai/dsh-tool-executor-native");
+  await ctx.plugin(nativeTools);
   await ctx.plugin(AgentRegistry);
   await ctx.plugin(AgentLoop, { agents: [] });
   const recoverToolArguments = installToolErrorRecovery(ctx);
