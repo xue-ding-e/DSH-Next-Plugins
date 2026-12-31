@@ -25,8 +25,8 @@ const bool = { type: 'boolean' }
 /** `T | null`：发现 / 识别结果里「来源没有这个字段」用 null 显式表示。 */
 export const nullable = (type) => deepFreeze({ oneOf: [{ type }, { type: 'null' }] })
 
-/** 重导另铸副本的缘由（docs/architecture.md D13）。 */
-export const REIMPORT_REASONS = deepFreeze(['continued-in-dsh', 'baseline-missing', 'forced', 'session-id-changed'])
+/** 重导另铸副本的缘由（docs/architecture.md D13；legacy-shape 见 D26 存量形状修复）。 */
+export const REIMPORT_REASONS = deepFreeze(['continued-in-dsh', 'baseline-missing', 'forced', 'session-id-changed', 'legacy-shape'])
 
 /** 重导另铸副本：previous 是原会话、current 是新副本、reason 点名缘由；两个会话都保留。 */
 export const REIMPORTED_SCHEMA = deepFreeze({
@@ -107,6 +107,8 @@ const previewEntryProps = (counted) => {
     missingToolInputs: int,
     missingToolOutputs: int,
     droppedToolResultBlocks: int,
+    collapsedSnapshots: int,
+    collapsedChars: int,
     ...DETECTION_PROPS,
   }
 }
@@ -195,6 +197,8 @@ export const DECISION_REPORT_PROPS = deepFreeze({
   appendedTurns: int,
   appendedEvents: int,
   appendedSkipped: str,
+  // 源里补回了更早的轮（只缓存最近一段的来源），append-only 日志插不进去的轮数
+  olderTurnsSkipped: int,
   sourceShrunk: bool,
   storedShrunk: bool,
   changedInPlace: bool,
@@ -202,6 +206,9 @@ export const DECISION_REPORT_PROPS = deepFreeze({
   budgetChanged: bool,
   backfilled: bool,
   droppedBoundaryResults: int,
+  // 存量旧形状自动修复（D26）：值 'legacy-shape'。replace = 纯镜像同 id 重建（status
+  // 'replaced'）；copy = 保守另铸副本（status 'imported' + reimported.reason 'legacy-shape'）
+  repaired: str,
   // 图片：images = 落成宿主附件的张数、imagesDegraded = 降级为 [image] 占位的张数（转换层
   // 拿不到字节的由 attachConversionDetails 合并进同一个计数）
   images: int,
@@ -240,6 +247,10 @@ const IMPORT_REPORT_PROPS = {
   droppedAttachments: int,
   unannouncedToolCalls: int,
   orphanResults: int,
+  // Cherry Studio 流式快照折叠统计（见 lib/convert/cherrystudio.mjs）：collapsedSnapshots =
+  // 折叠丢弃的快照记录条数、collapsedChars = 被折叠快照的内容载荷总字符数。
+  collapsedSnapshots: int,
+  collapsedChars: int,
   // 展平信封还原（Codex Desktop 外部导入的 rollout）：calls = 还原的 tool-call 数、
   // results = 配上调用的结果数、orphanResults = 找不到调用而保留为正文的结果数、
   // malformed = 未闭合信封 / 认不出的载荷数（见 lib/convert/codex-external-agent.mjs）

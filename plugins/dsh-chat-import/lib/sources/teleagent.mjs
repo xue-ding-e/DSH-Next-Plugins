@@ -16,27 +16,24 @@
 
 import { join } from 'node:path'
 import { importOpencodeFile, previewOpencodeFile, resolveDbInDirectory, readOpencodeDb } from './opencode.mjs'
-import { convertTeleagentJson } from '../convert/teleagent.mjs'
+import { importDatabases, previewDatabases } from './multi-db.mjs'
+import {
+  convertTeleagentJson,
+  teleagentDataDir,
+  teleagentUsersDir,
+  teleagentDbPath,
+  TELEAGENT_DB_NAME,
+  TELEAGENT_USERS_DIR,
+} from '../convert/index.mjs'
 
-/** TeleAgent 历史库默认文件名（目录模式定位用）。 */
-export const TELEAGENT_DB_NAME = 'teleagent.db'
-
-/** TeleAgent 数据根下的多账户目录名（默认根 = <dataDir>/users，其下每账户一个库）。 */
-export const TELEAGENT_USERS_DIR = 'users'
-
-// TeleAgent 数据目录解析（$TELEAGENT_HOME 覆盖 → ~/.local/share/TeleAgent）。
-export function teleagentDataDir(home) {
-  return process.env.TELEAGENT_HOME || join(home, '.local', 'share', 'TeleAgent')
-}
-
-// 多账户目录：<dataDir>/users（发现层对它做一层枚举，得到各账户的库）。
-export function teleagentUsersDir(home) {
-  return join(teleagentDataDir(home), TELEAGENT_USERS_DIR)
-}
-
-// 单账户的库路径（显式 path 指向账户目录或库文件时同样适用）。
-export function teleagentDbPath(home, account) {
-  return join(teleagentDataDir(home), TELEAGENT_USERS_DIR, account, TELEAGENT_DB_NAME)
+// 路径解析与常量住在 lib/convert/teleagent.mjs（纯函数，发现层 defaultRoots 与导入层共用
+// 同一份）；re-export 保持本文件的既有导出面（测试 / 调用方经这里取）。
+export {
+  teleagentDataDir,
+  teleagentUsersDir,
+  teleagentDbPath,
+  TELEAGENT_DB_NAME,
+  TELEAGENT_USERS_DIR,
 }
 
 // TeleAgent 历史库（SQLite）→ 中间会话 JSON 数组：复用 opencode 读取器，全量导入
@@ -55,9 +52,56 @@ export async function importTeleagentFile(ctx, target, args, options = {}) {
   return importOpencodeFile(ctx, target, args, { ...options, ...TELEAGENT_OPTIONS })
 }
 
-// TeleAgent 目录导入：目录里定位 teleagent.db（无递归），再走单库导入；缺 DB 时抛错。
+async function statFile(ctx, path) {
+  try {
+    const target = await ctx.fs.resolve(path)
+    const st = await ctx.fs.stat(target)
+    return st && st.type === 'file' ? target : null
+  } catch {
+    // 候选路径不存在或无权限：按缺失处理，交给调用方决定回退或报错
+    return null
+  }
+}
+
+// 枚举多账户目录下的全部 teleagent.db（对齐 discovery/sqlite.mjs 的 scanTeleagent）：
+//   1) 账户目录（内含 teleagent.db）→ 返回单库目标，保持单库直导的大声报错语义；
+//   2) users/ 目录 → 枚举直接子目录 <users>/<account>/teleagent.db；
+//   3) TeleAgent/ 数据根 → 下钻一层 users/ 后枚举账户子目录；
+//   4) 均未命中 → 返回 null，由调用方回退 resolveDbInDirectory 触发标准 CANTOPEN 报错。
+async function resolveTeleagentDirTargets(ctx, dirTarget) {
+  const dirPath = dirTarget.displayPath || ctx.fs.processPath(dirTarget)
+  const direct = await statFile(ctx, join(dirPath, TELEAGENT_DB_NAME))
+  if (direct) return { single: direct, accounts: null }
+  const base = dirPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
+  const usersDir = base.toLowerCase() === TELEAGENT_USERS_DIR.toLowerCase()
+    ? dirPath
+    : join(dirPath, TELEAGENT_USERS_DIR)
+  let entries = null
+  try {
+    entries = await ctx.fs.listDir(await ctx.fs.resolve(usersDir))
+  } catch {
+    // 非多账户目录（无 users/ 子目录或不可读）→ 交由回退路径按缺库报错
+    return null
+  }
+  const accounts = []
+  for (const entry of entries) {
+    if (entry.type !== 'directory') continue
+    const accPath = (entry.target && (entry.target.displayPath || entry.target.targetKey)) || join(usersDir, entry.name)
+    const dbTarget = await statFile(ctx, join(accPath, TELEAGENT_DB_NAME))
+    if (dbTarget) accounts.push(dbTarget)
+  }
+  return accounts.length > 0 ? { single: null, accounts } : null
+}
+
+// TeleAgent 目录导入：支持单账户目录、users/ 目录与 TeleAgent/ 数据根。
+// 多账户目录逐账户导入并汇总结果；单账户库损坏/读失败只记入 failed 并隔离跳过，不拖垮其余账户。
 export async function importTeleagentDirectory(ctx, dirTarget, args, options = {}) {
-  return importTeleagentFile(ctx, await resolveDbInDirectory(ctx, dirTarget, TELEAGENT_DB_NAME), args, options)
+  const resolved = await resolveTeleagentDirTargets(ctx, dirTarget)
+  if (!resolved) {
+    return importTeleagentFile(ctx, await resolveDbInDirectory(ctx, dirTarget, TELEAGENT_DB_NAME), args, options)
+  }
+  if (resolved.single) return importTeleagentFile(ctx, resolved.single, args, options)
+  return importDatabases(ctx, resolved.accounts, (db, opts) => importTeleagentFile(ctx, db, args, opts), options)
 }
 
 // ── dry-run 预览（与正式导入同源的只读重演：绕开 registry / decideMulti / 落盘，零副作用）──
@@ -68,5 +112,10 @@ export async function previewTeleagentFile(ctx, target, args) {
 }
 
 export async function previewTeleagentDirectory(ctx, dirTarget, args) {
-  return previewTeleagentFile(ctx, await resolveDbInDirectory(ctx, dirTarget, TELEAGENT_DB_NAME), args)
+  const resolved = await resolveTeleagentDirTargets(ctx, dirTarget)
+  if (!resolved) {
+    return previewTeleagentFile(ctx, await resolveDbInDirectory(ctx, dirTarget, TELEAGENT_DB_NAME), args)
+  }
+  if (resolved.single) return previewTeleagentFile(ctx, resolved.single, args)
+  return previewDatabases(ctx, resolved.accounts, (db) => previewTeleagentFile(ctx, db, args))
 }

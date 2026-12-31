@@ -21,6 +21,7 @@ import { convertCursorJsonl } from './cursor.mjs'
 import { convertReasonixJsonl } from './reasonix.mjs'
 import { convertPiJsonl } from './pi.mjs'
 import { convertOpenclawJson } from './openclaw.mjs'
+import { convertJcodeJson } from './jcode.mjs'
 import { convertHermesJson } from './hermes.mjs'
 import { convertQoderJsonl } from './qoder.mjs'
 import { convertVibeJson } from './vibe.mjs'
@@ -28,11 +29,12 @@ import { convertCodeartsJson } from './codearts.mjs'
 import { convertCodebuddyJsonl } from './codebuddy.mjs'
 import { convertCopilotVscodeJson } from './copilot-vscode.mjs'
 import { convertCopilotCliJsonl } from './copilot-cli.mjs'
+import { convertCherrystudioJsonl } from './cherrystudio.mjs'
 import { convertGenericJson, sniffInterchangeMarker } from './generic.mjs'
 import { sanitizeParseError } from './core.mjs'
 import { skipResult } from './util.mjs'
 
-const LOCAL_JSONL_FORMATS = ['dsh', 'claude', 'codex', 'cursor', 'reasonix', 'pi', 'openclaw', 'hermes', 'qoder', 'vibe', 'codearts', 'codebuddy', 'generic', 'copilot-vscode', 'copilot-cli']
+const LOCAL_JSONL_FORMATS = ['dsh', 'claude', 'codex', 'cursor', 'reasonix', 'pi', 'openclaw', 'jcode', 'hermes', 'qoder', 'vibe', 'codearts', 'codebuddy', 'cherrystudio', 'generic', 'copilot-vscode', 'copilot-cli']
 
 const CONVERTERS = {
   dsh: convertDshJsonl,
@@ -42,11 +44,13 @@ const CONVERTERS = {
   reasonix: convertReasonixJsonl,
   pi: convertPiJsonl,
   openclaw: convertOpenclawJson,
+  jcode: convertJcodeJson,
   hermes: convertHermesJson,
   qoder: convertQoderJsonl,
   vibe: convertVibeJson,
   codearts: convertCodeartsJson,
   codebuddy: convertCodebuddyJsonl,
+  cherrystudio: convertCherrystudioJsonl,
   generic: convertGenericJson,
   'copilot-vscode': convertCopilotVscodeJson,
   'copilot-cli': convertCopilotCliJsonl,
@@ -64,7 +68,12 @@ function pathPriority(sourcePath) {
   if (/(^|[\\/])(desktop|subagent)-/.test(lower)) return ['reasonix']
   if (/\.pi[\\/]agent[\\/]sessions[\\/]/.test(lower)) return ['pi']
   if (/\bagents\b.*\bsessions\b/.test(lower)) return ['openclaw']
+  if (/\.jcode[\\/]sessions[\\/]/.test(lower)) return ['jcode']
   if (/\.hermes[\\/]/.test(lower)) return ['hermes']
+  // Cherry Studio 把自己的 Claude Code 转录写进 <app data>/CherryStudio/Data/Agents/.claude/projects，
+  // 路径里同时带 CherryStudio 段与 .claude/projects：必须先于通用 .claude 规则判定，
+  // 否则同一条回复的流式快照会被 Claude 转换器当成多条助手段落。
+  if (/cherrystudio[\\/].*?\.claude[\\/]projects[\\/]/.test(lower)) return ['cherrystudio']
   if (/\.claude[\\/]/.test(lower)) return ['claude']
   if (/\.qoder(?:-cn)?[\\/]projects[\\/]/.test(lower)) return ['qoder']
   if (/(\.vibe[\\/]logs[\\/]session|messages\.jsonl$)/.test(lower)) return ['vibe']

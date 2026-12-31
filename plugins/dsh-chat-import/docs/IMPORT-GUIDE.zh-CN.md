@@ -15,19 +15,21 @@
 | format | path 形状 |
 | --- | --- |
 | `claude` | Claude Code JSONL (~/.claude/projects) |
-| `codex` | Codex / ChatGPT CLI rollout JSONL (~/.codex) |
+| `codex` | Codex / ChatGPT CLI rollout JSONL or compressed rollout (.jsonl / .jsonl.zst, ~/.codex or $CODEX_HOME) |
 | `chatgpt` | ChatGPT web export conversations.json (one file, all sessions) |
 | `cursor` | Cursor agent transcript JSONL (~/.cursor/projects) |
 | `gemini` | Gemini CLI session JSON (~/.gemini/history) |
 | `antigravity` | Antigravity session transcript (~/.gemini/antigravity / antigravity-cli) |
 | `reasonix` | Reasonix session JSONL (~/.reasonix/sessions) |
 | `opencode` | opencode db opencode.db — V1 or V2 schema (~/.local/share/opencode) |
+| `opencowork` | openCoWork data.db (~/.open-cowork) or NextCoWork nextcowork.db (~/.next-cowork/data) |
 | `mimocode` | mimocode db mimocode.db (~/.local/share/mimocode) |
 | `kilocode` | Kilo Code db kilo.db (~/.local/share/kilo) |
 | `teleagent` | TeleAgent db teleagent.db (TeleAgent/users/<account>) |
 | `zcode` | z.ai zcode db.sqlite (~/.zcode/cli/db) or zcode://<sessionId> |
 | `grokbuild` | Grok Build session directory (summary.json + chat_history.jsonl) |
 | `openclaw` | OpenClaw session JSONL (~/.openclaw/agents) |
+| `jcode` | jcode session JSON (~/.jcode/sessions) |
 | `hermes` | Hermes db state.db (~/.hermes) |
 | `pi` | Pi session JSONL (~/.pi/agent/sessions) |
 | `omp` | oh-my-pi session JSONL (~/.omp/agent/sessions) |
@@ -37,6 +39,7 @@
 | `codebuddy` | CodeBuddy Code CLI session JSONL (~/.codebuddy/projects) |
 | `qwen` | Qwen Work CN (千问办公) session JSONL (~/.qwenworkcn/projects) |
 | `trae` | Trae Work state.vscdb (Trae/User/workspaceStorage or globalStorage) |
+| `trae-cn` | Trae CN encrypted database.db (SQLCipher v4, `%APPDATA%/Trae CN/ModularData/ai-agent` or the TRAE SOLO CN twin; key via [trae-chat-exporter](https://github.com/0xnolanyu/trae-chat-exporter)) |
 | `doubao` | Doubao Desktop chat IndexedDB (<User Data>/<profile>/IndexedDB/chrome_doubao-chat_0.indexeddb.leveldb) |
 | `vibe` | Mistral Vibe CLI session directory (~/.vibe/logs/session) |
 | `codearts` | CodeArts Desktop session directory (~/.codearts/kernel/sessions) |
@@ -49,15 +52,22 @@
 | `crush` | Crush session db crush.db (<project>/.crush) |
 | `dsh` | DSH V0-V3 session logs session[.vN].jsonl[.zstd] ($DSH_HOME/sessions) |
 | `dsh4` | DSH V4+ session logs session.v4.jsonl[.zstd] ($DSH_HOME/sessions) |
+| `cherrystudio` | Cherry Studio Claude-format JSONL (<app data>/CherryStudio/Data/Agents/.claude/projects) |
 | `local-jsonl` | Any local session file/dir — .jsonl/.jsonl.zstd/.json/.dshbundle.json; three-level auto-detect, parseFormat forces a parser |
 
 `local-jsonl` 本身不是来源，而是没有来源认领这个文件时的兜底入口。它会自动识别 `dsh` /
-`claude` / `codex` / `cursor` / `reasonix` / `pi` / `openclaw` / `hermes` / `qoder` / `vibe` /
-`codearts` / `codebuddy` / `copilot-vscode` / `copilot-cli` / `generic`，判据依次是内容标记、路径提示、解析器试跑；识别
+`claude` / `codex` / `cursor` / `reasonix` / `pi` / `openclaw` / `jcode` / `hermes` / `qoder` / `vibe` /
+`codearts` / `codebuddy` / `cherrystudio` / `copilot-vscode` / `copilot-cli` / `generic`，判据依次是内容标记、路径提示、解析器试跑；识别
 错了就用 `parseFormat` 强制指定。
 
 `doubao` 读的是豆包桌面版的 Chromium IndexedDB。它的会话列表在服务端，本地只为「客户端最近
 打开过」的会话保留正文，所以没有本地正文的会话不会被列出、也无法导入（不会凭空伪造会话）。
+
+`opencowork` 可以直接传数据库文件，也可以传 `.open-cowork` / `.next-cowork` 根（含 NextCoWork 的
+`data/` 子目录）。读取器按 schema 选择 legacy `content/sort_order` 或 next `parts/ordinal`，不按应用
+版本猜测。保留正文、thinking、工具调用与结果、标题、cwd 和源时间；NextCoWork 带 `parent_session_id`
+的子会话不单独导入。未知或畸形块计入 `unknownEvents`，未配对工具结果计入 `orphanResults`。
+需要旁读附件文件的图片引用与原生压缩检查点不在首版范围内。
 
 `cursor` 按对话 id 查询 Cursor 本机 `User/globalStorage/state.vscdb` 工作区登记册，
 并以 `workspaceStorage/<id>/workspace.json` 的单文件夹路径兜底，只采用现存目录。
@@ -94,12 +104,21 @@
 
 - `compacted`（claude，历史别名）—— 现在导入压缩摘要本来就是默认行为（原生 compaction 检查点），这个别名只为旧调用方保留。
 - `branch`（chatgpt）—— `main`（默认）只导入主线程；`all` 按分支路径各写一个会话。
-- `sessionIds`（一库多会话的来源：chatgpt / opencode / mimocode / kilocode / teleagent / zcode / trae / doubao / goose / zed / crush）—— 只导入这些源会话 id。
+- `sessionIds`（一库多会话的来源：chatgpt / opencode / opencowork / mimocode / kilocode / teleagent / zcode / trae / trae-cn / doubao / goose / zed / crush）—— 只导入这些源会话 id。
 - `fullHistory`（支持压缩的来源）—— 设为 `true` 时导入全量历史，不写原生 compaction 检查点；默认 `false` 尊重压缩，模型看到的是「摘要检查点 + 其后的内容」。
 - `includeToolUseResult`（claude）—— 把结构化的 `toolUseResult` 附属件也附到每条工具结果后面，包括经 `structuredPatch` / `bashEditDiff` 得到的编辑 diff、问答，以及退出码这类标量元数据。默认 `false`。它会让转录明显变大，而且这个参数属于参数指纹的一部分，改了要重导（`force`）。
 - `lineage`（hermes）—— `tail` 表示只导入 lineage 的叶子会话。
 - `lineageMode`（reasonix）—— `canonical`（默认）折叠已证实的恢复祖先；`physical` 每个 JSONL 导入一个会话。
 - `parseFormat`（local-jsonl）—— 跳过自动识别，强制指定解析器；`generic` 表示读 interchange v1 文档。
+
+## Trae CN
+
+`trae-cn` 读取 Trae CN 或 TRAE SOLO CN 的 `ModularData/ai-agent/database.db`。
+请保留同目录的 `database.db-wal`，以导入已经提交、尚未写回主库的会话。
+
+加密库的 SQLCipher 密钥按以下顺序读取：库旁的 `trae-keys.json` 或 `keys.json`、
+`~/.config/trae-chat-exporter/` 下的同名文件、插件宿主环境变量 `TRAE_CN_ENC_KEY`。
+`TRAE_CN_HMAC_KEY` 为可选项。缺少密钥时会报告 `TRAE_CN_NO_KEY`。
 
 ## 重导规则
 
@@ -111,6 +130,13 @@
 - **`force: true`** —— 恒另建副本。
 
 会话日志是 append-only 的：导入只做 `create` + `append`，不改写历史。
+
+## Codex 压缩 rollout
+
+Codex 0.167+ 把已结束的历史会话压缩为 `rollout-*.jsonl.zst`，只有少数进行中的会话仍是明文
+`.jsonl`。`codex` 来源两种形态都能发现与导入，`.zst` 先解压再交给同一个转换器。同一页两种
+形态并存时按 mtime 保留较新的文件；rollout 之后从明文改存为 `.zst` 时沿用既有导入记录，
+重导报告 `already-imported`，不会另建重复会话。
 
 ## Copilot VS Code
 
@@ -134,6 +160,15 @@
 （`metaMessages`、`unknownEvents`、`droppedAttachments`、`unannouncedToolCalls`、
 `orphanResults`），不可读行与疑似 secrets 另报（`skippedLines`、`secrets`），都不会让整份
 会话失败。
+
+## Cherry Studio
+
+`cherrystudio` 读取 Cherry Studio 应用数据目录下的 Claude 形态 JSONL 转录
+（`.claude/projects/<workspace>/<sessionId>.jsonl`）。按请求组（`requestId` 优先，
+否则 `message.id`）同时兼容两种写盘形态：增量前缀快照保留内容最全的一条；按块分片
+（带 `apiBlockIndex` 或无索引的互异单块 thinking / 正文 / 并行工具调用）按块分桶去重后
+按顺序拼回完整回复，避免丢正文或并行工具调用。折叠丢弃的冗余快照通过
+`collapsedSnapshots` 与 `collapsedChars` 上报。
 
 ## 相关
 

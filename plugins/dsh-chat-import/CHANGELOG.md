@@ -2,6 +2,272 @@
 
 All notable changes to `dsh-chat-import` are documented here, newest first.
 
+## [0.27.3-fix.1] - 2026-12-31
+
+[中文](#cn-0.27.3-fix.1) | [English](#en-0.27.3-fix.1)
+
+<h3 id="cn-0.27.3-fix.1">问题修复</h3>
+
+- **与 DSH 0.4.0-alpha.2 兼容**：以 0.27.3 为基础重建 fork，`engines.dsh` 为 `>=0.1.5-rc.1 <0.5.0`、`@deepseek-ai/dsh-tools` peer 为 `>=0.1.0-rc.6 <0.5.0`，修复在 0.4.0-alpha.2 上被判 `incompatible-version` 无法加载的问题；增量续写采用上游 0.27.0 的会话创建与续写接口（活 Session 走 `Session.append` + flush，冷会话走 `sessionPersistence.open(id, 'write')` 写句柄）。
+- **Codex 交互式问答回执保留为用户提问**：`<send_user_message_question_reply>` 里的问题与答案还原为「问：…／答：…」正文，不再按以 `<` 开头的注入块丢弃；`extractQuestionReply` 同时处理非 JSON 与缺闭标签形态。
+- **预算轻微超出时不再整轮丢弃**：估算总量不超过预算 × 1.15（`SLIGHT_OVER_BUDGET_RATIO`）时全量保留，交给宿主在续聊时自动压缩；超出该倍率仍走 L2 截断。
+- **预算裁剪保留最近一轮**：末轮单独放得下（末轮估算 + 摘要预留 ≤ 预算）时锚点让位并保留末轮（`LAST_TURN_RESERVE`），避免锚点占满预算后丢掉用户当下要继续的那一轮。
+- **Codex 导入标题采用线程名**：预览、单链导入与目录导入在转换后按 `session_index.jsonl` 的 `thread_name` 覆盖标题（取最后一条有效改名，兼容 `sessions` 与 `archived_sessions` 布局），与发现层列表标题一致；索引缺失或无匹配时回退首问。
+
+<h3 id="cn-0.27.3-fix.1">其他变更</h3>
+
+- **同步上游 0.27.3 及其前的 0.26.5–0.27.2 变更**：新增 Cherry Studio / jcode / openCoWork / Trae CN 等来源与 0.4.0 适配，移除 `/resume-claude` 等旧命令，新增 `README.es.md` 与 `README.pt-BR.md` 等；完整内容见下方上游版本节。
+- **开发文件与测试同步**：从 0.27.3 源码归档同步 `src/client`、全量上游 `test`、`scripts`、`.github/scripts` 与 `package-lock.json`；重写 `test/incremental-handle.test.mjs` 以匹配上游 0.4.0 的活会话 / 写句柄语义，并新增问答回执、预算容错与末轮保留、Codex 索引标题的回归用例。
+
+<h3 id="en-0.27.3-fix.1">Bug Fixes</h3>
+
+- **Compatible with DSH 0.4.0-alpha.2**: the fork is rebuilt on upstream 0.27.3, with `engines.dsh` `>=0.1.5-rc.1 <0.5.0` and the `@deepseek-ai/dsh-tools` peer range `>=0.1.0-rc.6 <0.5.0`, fixing the `incompatible-version` refusal on 0.4.0-alpha.2; incremental writes use the upstream 0.27.0 session creation and append APIs (a live Session uses `Session.append` + flush, a cold session uses `sessionPersistence.open(id, 'write')`).
+- **Codex interactive question replies stay as user prompts**: question/answer pairs in `<send_user_message_question_reply>` are restored to readable `问：…／答：…` text instead of being dropped as `<`-prefixed injections; `extractQuestionReply` also handles non-JSON payloads and missing closing tags.
+- **Slightly over-budget sessions are no longer dropped**: when the estimate is within budget × 1.15 (`SLIGHT_OVER_BUDGET_RATIO`), all turns are kept and the host compacts on continuation; beyond that ratio L2 trimming still applies.
+- **Budget trimming keeps the latest turn**: when the last turn fits on its own (last-turn estimate + summary allowance ≤ budget), the anchor yields and the last turn is kept (`LAST_TURN_RESERVE`), so an anchor can no longer crowd out the turn the user wants to continue.
+- **Codex import titles use the thread name**: preview, chain import and directory import override the title from `session_index.jsonl`'s `thread_name` after conversion (last valid rename wins; `sessions` and `archived_sessions` layouts supported), matching the discovery list; a missing index or no match falls back to the first prompt.
+
+<h3 id="en-0.27.3-fix.1">Chores</h3>
+
+- **Synced upstream 0.27.3 and its 0.26.5–0.27.2 changes**: new Cherry Studio / jcode / openCoWork / Trae CN sources and 0.4.0 adaptation, removal of old `/resume-claude` commands, new `README.es.md` and `README.pt-BR.md`, and more; see the upstream release sections below.
+- **Development files and tests synced**: `src/client`, the full upstream `test` suite, `scripts`, `.github/scripts` and `package-lock.json` come from the 0.27.3 source archive; `test/incremental-handle.test.mjs` is rewritten for the upstream 0.4.0 live-Session / write-handle semantics, with new regression cases for question replies, budget tolerance / last-turn reserve and Codex index titles.
+
+**Full Changelog**: [v0.27.3...v0.27.3-fix.1](https://github.com/Nwflower/dsh-chat-import/compare/v0.27.3...v0.27.3-fix.1)
+
+## [0.27.3] - 2026-12-27
+
+[中文](#cn-0.27.3) | [English](#en-0.27.3)
+
+<h3 id="cn-0.27.3">问题修复</h3>
+
+- **重新导入不再误建副本**：源文件变了、但其中某个会话没有变化时，导入记录会丢失该会话的续写基准，等它下次有新对话时，本该续写却另建一份副本（`reimported.reason: 'baseline-missing'`）；被取代的旧副本也会从记录里消失，无法再撤回或清理。一个数据库存放多个会话的来源最容易遇到。现在两者都会保留。基准已经丢失的会话，下次有新对话时仍会再建一份副本，之后恢复续写。
+- **豆包重新导入不再漏掉或重复对话（`format: "doubao"`）**：豆包只在本地缓存每段对话最近的一部分，此前按轮数判断新增，缓存窗口移动后会漏掉新的轮次，或把旧的轮次再追加一遍。现在按时间判断，只续写比上次更新的轮次；缓存里补回的更早轮次无法插入已有会话，结果用新增字段 `olderTurnsSkipped` 上报数量。旧的豆包会话首次变化时会另建一份副本；已经写乱的会话需要用 `force: true` 重新导入。
+- **豆包新消息写入已有日志文件时能被识别**：此前会被当成源未变化而跳过。
+- **豆包支持导入数据根目录**：`path` 可以是 `User Data`、某个 profile 或 `IndexedDB` 目录，此前只有具体的库目录能导入，其余会报错。多个 profile 会逐个导入并汇总，单个库读取失败不影响其余。
+
+<h3 id="en-0.27.3">Bug Fixes</h3>
+
+- **Re-importing no longer creates unwanted copies**: when a source file changed but one of its sessions did not, the import record lost that session's append baseline. The next time the session had new turns, a separate copy was created instead of appending (`reimported.reason: 'baseline-missing'`), and superseded copies disappeared from the record, so they could no longer be retracted or cleaned up. Sources that keep many sessions in one database were the most exposed. Both are now kept. A session whose baseline is already lost still gets one more copy the next time it has new turns, then appends normally.
+- **Doubao re-import no longer misses or repeats turns (`format: "doubao"`)**: Doubao caches only a recent window of each conversation locally. New turns used to be detected by count, so when the window moved, new turns were missed or old ones were appended again. They are now detected by time and only turns newer than the last import are appended. Older turns that reappear in the cache cannot be inserted into an existing session, and the new `olderTurnsSkipped` field reports how many there are. An existing Doubao session gets one new copy the first time it changes; sessions that were already scrambled need a re-import with `force: true`.
+- **New Doubao messages written to an existing log file are detected**: they used to be skipped as an unchanged source.
+- **Doubao data root directories can be imported**: `path` may be the `User Data` root, a profile, or an `IndexedDB` directory. Previously only the database directory itself worked and the others failed. Multiple profiles are imported one by one and summarised together, and one unreadable database does not affect the rest.
+
+**Full Changelog**: [v0.27.2...v0.27.3](https://github.com/Nwflower/dsh-chat-import/compare/v0.27.2...v0.27.3)
+
+## [0.27.2] - 2026-12-27
+
+[中文](#cn-0.27.2) | [English](#en-0.27.2)
+
+<h3 id="cn-0.27.2">问题修复</h3>
+
+- **OpenClaw 导入不再丢失工具调用（`format: "openclaw"`）**：会话用 `toolCall` 块记录调用、用消息级 `toolCallId` 记录结果时，此前工具名、参数和输出会全部丢失，只剩对话文字。现在两种写法都能识别，失败标记与时间一并保留，并行调用按 id 配对；原有的 `tool_use` / `tool_result` 写法不受影响。已导入的会话不会自动补回，需要用 `force: true` 重新导入，会另建一份完整副本并保留旧会话。
+
+<h3 id="en-0.27.2">Bug Fixes</h3>
+
+- **OpenClaw import no longer loses tool calls (`format: "openclaw"`)**: for sessions that record calls as `toolCall` blocks and results with a message-level `toolCallId`, tool names, arguments and outputs were all lost and only the prose was imported. Both notations are now recognised, error flags and timestamps are kept, and parallel calls are paired by id; the existing `tool_use` / `tool_result` notation is unaffected. Sessions already imported are not repaired automatically: re-import with `force: true`, which creates a complete new copy and keeps the old session.
+
+**Full Changelog**: [v0.27.1...v0.27.2](https://github.com/Nwflower/dsh-chat-import/compare/v0.27.1...v0.27.2)
+
+## [0.27.1] - 2026-12-27
+
+[中文](#cn-0.27.1) | [English](#en-0.27.1)
+
+<h3 id="cn-0.27.1">问题修复</h3>
+
+- **新会话迁移提示不再扫描家目录与超大目录树**：0.27.0 起，工作区是家目录时，新建或重新打开会话都会用全部来源格式递归扫描整个家目录，可能耗尽宿主进程的堆内存并使其反复崩溃。现在工作区是家目录或其上级、或其中文件与目录超过 10,000 个（依赖 / 构建目录不计）时，不扫描也不提示；`/import` 与面板不受影响。本机合成的 1.2 万个文件的工作区，会话启动时的处理从 3.5 秒降到 39 毫秒。
+- **迁移提示的扫描不再拖住会话**：扫描改在后台进行。此前宿主要等扫描结束才放会话进入空闲，期间新消息只排队不执行。提示因此可能在首轮之后才进入模型上下文。
+- **没有历史的工作区不再每次重扫**：扫描后没有发现聊天历史的工作区，24 小时内不再重扫；有扫描目标失败时不记录，下个会话重试。
+
+<h3 id="en-0.27.1">Bug Fixes</h3>
+
+- **The new-session migration hint no longer scans the home directory or very large trees**: since 0.27.0, creating or reopening a session whose workspace is the home directory scanned the whole home directory with every source format, which could exhaust the host process heap and crash it repeatedly. There is now no scan and no hint when the workspace is the home directory or one of its parents, or holds more than 10,000 files and folders (dependency and build folders not counted); `/import` and the panel are unaffected. On a synthetic 12,000-file workspace, the work done at session start dropped from 3.5 s to 39 ms.
+- **The migration hint scan no longer holds up the session**: the scan now runs in the background. The host used to wait for it before letting the session go idle, so new messages were queued but not run. The hint may therefore reach the model only after the first turn.
+- **Workspaces with no history are no longer rescanned every time**: a workspace where no chat history was found is not scanned again for 24 hours. If any scan target failed, nothing is recorded and the next session retries.
+
+**Full Changelog**: [v0.27.0...v0.27.1](https://github.com/Nwflower/dsh-chat-import/compare/v0.27.0...v0.27.1)
+
+## [0.27.0] - 2026-12-25
+
+[中文](#cn-0.27.0) | [English](#en-0.27.0)
+
+<h3 id="cn-0.27.0">问题修复</h3>
+
+- **兼容 DSH 0.4.0-alpha.1**：插件此前被 `@deepseek-ai/dsh-tools <0.3.0` 的 peer 上限判为 `incompatible-version`。现在由 `engines.dsh: >=0.1.5-rc.1 <0.5.0` 统一决定版本门，并放宽 `dsh-tools` peer 上限；已在运行中的 0.4.0-alpha.1 上完成加载，并用合成会话验证了导入、去重与增量续写。
+- **适配 0.4.0 的会话创建与续写接口**：带 seed 的 `agents.create` 改为 `sessionData.create(id, meta, { seed })` 后交给 `agents.createFromData`（空库原生格式按 4 兜底）；服务级 `append` 移除后，增量续写改走活 Session 的 `Session.append` + flush，冷会话走 `sessionPersistence.open(id, 'write')` 的 SessionHandle。旧宿主的两代接口都保留并继续回退。
+- **适配 0.4.0 的工作区 v3、投影缓存与生命周期事件**：工作区主目录改读 `environments.mainDirectory(defaultEnvironmentId)`（归组、清理、忽略监听、`workspace.json` 扫描一致）；标题提示改读 `ctx.sessionProjections.getProjectionsFromCache`；会话启动监听改在 `agent/created` 上触发并兼容旧的 `agent/session-start`。
+
+<h3 id="en-0.27.0">Bug Fixes</h3>
+
+- **Compatible with DSH 0.4.0-alpha.1**: the plugin was refused as `incompatible-version` by its `@deepseek-ai/dsh-tools <0.3.0` peer cap. `engines.dsh: >=0.1.5-rc.1 <0.5.0` now decides compatibility, with the dsh-tools peer cap widened to match. The plugin was loaded on the running 0.4.0-alpha.1 host and a synthetic transcript verified import, de-duplication and incremental append.
+- **Adapted session creation and append to the 0.4.0 APIs**: seeded `agents.create` is replaced by `sessionData.create(id, meta, { seed })` followed by `agents.createFromData` (empty-store native format falls back to 4); after the service-level `append` was removed, incremental writes use `Session.append` + flush on a live Session or a `sessionPersistence.open(id, 'write')` SessionHandle for cold sessions. Both host generations stay supported with their existing fallbacks.
+- **Adapted workspace v3, projection cache and lifecycle events for 0.4.0**: workspace directories are read from `environments.mainDirectory(defaultEnvironmentId)` across grouping, cleanup, ignore watching and `workspace.json` scanning; title hints read `ctx.sessionProjections.getProjectionsFromCache`; session-start handlers listen on `agent/created` and remain compatible with the old `agent/session-start`.
+
+**Full Changelog**: [v0.26.10...v0.27.0](https://github.com/Nwflower/dsh-chat-import/compare/v0.26.10...v0.27.0)
+
+## [0.26.10] - 2026-12-09
+
+[中文](#cn-0.26.10) | [English](#en-0.26.10)
+
+<h3 id="cn-0.26.10">新增功能</h3>
+
+- **新增 Trae CN 会话导入（`format: "trae-cn"`）**：支持读取 Trae CN 与 TRAE SOLO CN 的 SQLCipher v4 加密库 `ModularData/ai-agent/database.db`（同时校验页面 HMAC 并重放同目录 `database.db-wal` 中的已提交未 checkpoint 变更，亦兼容明文库）。密钥按库旁 `trae-keys.json` / `keys.json`、`traeCnKeys` 参数与 `TRAE_CN_ENC_KEY` 环境变量顺序解析；支持单库 / 目录导入、`sessionIds` 过滤、发现层与侧栏面板。
+- **新增西班牙语与巴西葡萄牙语 README**：新增 `README.es.md` 与 `README.pt-BR.md`，并在主 README 语言栏挂接。
+
+### 体验优化
+
+- **斜杠命令精简至 4 条并增强侧栏面板联动**：命令面收口为 `/import`、`/import-all`、`/import-doctor` 与 `/import-ignore`（移除 `/resume-claude`、`/resume-codex`、`/attach-workspaces`、`/mcp-status`、`/settings-suggest` 与 `/import-reset`）；Web GUI 中裸执行 `/import` 通过 `commandUi.decorate` 直接打开侧栏导入面板；面板手动刷新携带 `fresh: true` 绕过进程内扫描缓存。
+
+### 问题修复
+
+- **Cherry Studio 导入不再因 `apiBlockIndex` 分片丢失正文与并行工具调用（`format: "cherrystudio"`）**：原折叠器对同一次请求（`requestId` / `message.id`）只保留 `snapshotWeight` 最大的一条，当回复按 `apiBlockIndex` 分成 thinking / text / 并行 `tool_use` 多条记录写盘时，正文与并行工具调用会被误当旧前缀丢弃。现按组区分形态：带 `apiBlockIndex` 的组按索引分桶、桶内留权重最大一条再升序拼接 `message.content`（无索引的互异单块分片按同口径合并，纯增量前缀组维持留最长）；仅折叠 `assistant` 记录并按人类提问边界断开，修复 `tool_use` `input: null` 权重误判，并还原原始畸形行与 secrets 行号。公开结果、预览与渲染文案新增可选字段 `collapsedSnapshots` 与 `collapsedChars` 上报折叠丢弃的快照条数与载荷字符数。
+- **Qoder 每会话工作目录不再产生「一个会话一个工作区」碎片（`format: "qoder"`）**：Qoder 桌面端每次开会话都在 `Qoder/<日期>/<sessionId 前 8 位>` 新建工作目录，`isEphemeralRunDir` 此前只识别「末段是时间戳」的单段形态，漏判这种「日期目录 + 8 位 hex 目录」两段式，默认 `workspaceMode=auto` 会为每个会话就地建一个工作区、侧栏被碎片塞满。现在同时识别两段式（末段 8 位 hex + 倒数第二段完整日期），这类会话按 `per-project` 进未分组、`auto` 落专用导入工作区，不再产生日期名工作区。
+- **导入的 DSH 会话被删后，导入面板自动刷新**：此前该行停在「已导入」，点了没有反应。现在面板收到宿主的会话移除通知就重新扫描，该行变回未导入，可以重新导入；宿主会话列表暂时读不到时保留原状态。
+- **会话搜索缓存文件缺失时自动重建完整索引**：当文本缓存文件被移除但偏移记录仍在时，增量追加此前会只写入尾部或失败；现捕获 `ENOENT` 并从头重建整份转录的搜索缓存。
+- **斜杠命令多处行为修复**：`/import-ignore remove` 现支持已撤回且不在 `imports.json` 中的会话 id、多会话子键与斜杠归一，并补齐 `hidden` 标注；`/import-all` 拒绝 `auto` / `local-jsonl`、透传取消信号并单独汇总 `ignored`；`/import` 支持省略来源自动探测、含空格引号路径与 `budgetClampedFrom` 透传；`/import-doctor` 省略参数可一键运行；`chatImport.resumeSummary` 支持 Codex `.jsonl.zst`。
+
+<h3 id="en-0.26.10">New Features</h3>
+
+- **Trae CN session import (`format: "trae-cn"`)**: reads Trae CN and TRAE SOLO CN SQLCipher v4 encrypted `ModularData/ai-agent/database.db` stores (verifying page HMACs and replaying committed uncheckpointed frames from the adjacent `database.db-wal`, while also passing plain SQLite databases through). Keys are resolved from sibling `trae-keys.json` / `keys.json`, the `traeCnKeys` option, or `TRAE_CN_ENC_KEY`; single-file/directory import, `sessionIds` filtering, discovery, and the panel are wired in.
+- **Spanish and Brazilian Portuguese READMEs**: added `README.es.md` and `README.pt-BR.md`, linked from the top language switcher.
+
+### Improvements
+
+- **Trim slash commands to 4 and tighten sidebar panel integration**: consolidated the command surface to `/import`, `/import-all`, `/import-doctor`, and `/import-ignore` (removing `/resume-claude`, `/resume-codex`, `/attach-workspaces`, `/mcp-status`, `/settings-suggest`, and `/import-reset`); running bare `/import` in Web GUI opens the sidebar import panel via `commandUi.decorate`; manual panel refresh sends `fresh: true` to bypass the in-process scan cache.
+
+### Bug Fixes
+
+- **Cherry Studio import no longer drops reply text or parallel tool calls on `apiBlockIndex`-sharded transcripts (`format: "cherrystudio"`)**: the snapshot collapser previously kept only the single heaviest record per request (`requestId` / `message.id`), discarding prose and parallel `tool_use` blocks whenever a reply was written across separate `apiBlockIndex` records. Groups are now handled by shape: groups with `apiBlockIndex` are bucketed by index, deduplicated within each bucket by weight, and concatenated in ascending index order (distinct single-block shards without `apiBlockIndex` are merged the same way, while incremental prefix groups keep the longest snapshot); collapsing is restricted to `assistant` records and broken on human prompt boundaries, `tool_use` with `input: null` no longer outranks `{}` in weight, and original malformed-line / secret line numbers are preserved. Import results, previews, and rendered summaries now expose optional `collapsedSnapshots` and `collapsedChars` counters.
+- **Qoder per-session work directories no longer fragment the sidebar into one workspace per session (`format: "qoder"`)**: Qoder Desktop creates a new work directory at `Qoder/<date>/<first-8-of-sessionId>` for every session, but `isEphemeralRunDir` previously recognized only the single-segment timestamp shape, missing this two-segment `<date dir> + <8-hex dir>` layout. Under the default `workspaceMode=auto` each session therefore created its own workspace and flooded the sidebar. It now also recognizes the two-segment shape (last segment exactly 8 hex chars, preceded by a full date segment), routing such sessions to the ungrouped bucket under `per-project` and to the dedicated import workspace under `auto`.
+- **The import panel refreshes itself after an imported DSH session is deleted**: the row used to stay "imported" and clicking it did nothing. The panel now rescans when the host reports a removed session, and the row goes back to not imported so you can import it again. If the host session list cannot be read, the previous status is kept.
+- **Session search rebuilds the full index when a cache file disappears**: if a text cache file was removed while its saved byte offset remained, incremental updates could miss earlier content; `SearchIndex` now catches `ENOENT` on append and rebuilds the cache from the start of the transcript.
+- **Slash command fixes**: `/import-ignore remove` now handles retracted session IDs absent from `imports.json`, multi-session subkeys, and slash normalization with `hidden` labels; `/import-all` rejects `auto` / `local-jsonl`, forwards abort signals, and tallies `ignored` separately; `/import` supports omitted-source auto-detection, quoted paths with spaces, and `budgetClampedFrom`; `/import-doctor` runs with no arguments; `chatImport.resumeSummary` supports Codex `.jsonl.zst`.
+
+**Full Changelog**: [v0.26.9...v0.26.10](https://github.com/Nwflower/dsh-chat-import/compare/v0.26.9...v0.26.10)
+
+## [0.26.9] - 2026-11-23
+
+[中文](#cn-0.26.9) | [English](#en-0.26.9)
+
+<h3 id="cn-0.26.9">问题修复</h3>
+
+- **豆包 2.35 / 2.37+ 协议主键与会话 ID 字段漂移适配（`format: "doubao"`）**：新版豆包桌面端给协议存储主键加上了账户前缀 `im-sdk:user:<uid>:default-chat-im-protocol-store`，并在 2.37+ 将 `client_meta.conversation_id` 写为空串（真实会话 ID 位于 `receivedMessages` 各条消息的 `extra.conversation_id`），此前导致新版豆包库提取出 0 条会话。现在协议记录同时匹配旧版裸键与整键锚定的账户前缀形态（`uid` 段不含冒号，不误收共享后缀的无关键），`client_meta.conversation_id` 为空时自动回退取首条非空的 `extra.conversation_id`。
+- **豆包 IndexedDB V8 反序列化补齐对象引用表槽位**：`deserializeV8` 解析 `RegExp`、包装 `String` 与 `BigInt` 对象后此前未登记进对象引用表，会导致后续所有 `kObjectReference` 索引整体错位、取到错误对象或 `undefined`；现为三类对象补占槽位，同时为 `logRecords` 的 `stats.goodFrames` 补充空值保护。
+- **TeleAgent 多账户目录导入、单账户故障隔离与环境变量自动发现（`format: "teleagent"`）**：`import_chat` 与 `dryRun` 预览的目录模式现在同时支持单账户目录、`users/` 多账户目录与 `TeleAgent/` 数据根，逐账户枚举 `<account>/teleagent.db` 导入并汇总；多账户扫描或导入中某个账户的库损坏时只隔离跳过该账户（发现层记入带账户路径的警告、导入层记入 `failed`），不再拖垮其余正常账户（显式指向单账户或单库仍大声报错）。发现层与导入层现共用同一套路径解析（`TELEAGENT_HOME` > `XDG_DATA_HOME/TeleAgent` > `~/.local/share/TeleAgent`，仅认绝对路径），设置环境变量后不传 `path` 的默认自动发现即可生效。
+- **opencode V2 读取器兼容 `session_v2` 缺 `model` 列（TeleAgent V2 形态）**：`readOpencodeV2` 此前写死 `SELECT ... model FROM session_v2`，遇到无 `model` 列的 V2 库直接失败；现按表列探测降级查询，会话级模型回退 `undefined`，消息级继续从 `data.modelID` 读取。
+- **Codex 外部导入信封扫描收敛为线性时间**：`splitExternalAgentEnvelopes` 遇到大量未闭合的外部工具调用 / 结果信封时此前逐条向后扫描至文件尾（最坏复杂度 O(n²)）；现按标记类别记录「剩余文本已无闭合标记」，每类最多扫一次全文，保留正文内容与 `malformed` 计数口径不变。
+
+### 其他变更
+
+- **明确长尾 Agent 来源通过 PR 贡献**：更新 `docs/CONTRIBUTING.md` 与功能请求 Issue 模板，说明新增小众 / 长尾 Agent 来源请按 `AGENTS.md` 清单直接提交 PR，由维护者负责评审、合并与发布。
+
+<h3 id="en-0.26.9">Bug Fixes</h3>
+
+- **Doubao 2.35 / 2.37+ key and conversation-ID drift (`format: "doubao"`)**: newer Doubao Desktop builds prefixed the protocol-store key as `im-sdk:user:<uid>:default-chat-im-protocol-store` and began writing `client_meta.conversation_id` as an empty string in 2.37+ (moving the ID to each received message's `extra.conversation_id`), causing affected stores to extract zero sessions. Protocol records now match both the legacy bare key and the exact anchored account-prefixed shape (with a colon-free `uid` segment so unrelated suffix-sharing keys are not picked up), and `normalizeDoubaoTask` falls back to the first non-empty `extra.conversation_id` when `client_meta.conversation_id` is empty.
+- **Doubao IndexedDB V8 deserializer registers RegExp / String / BigInt wrapper object references**: `deserializeV8` previously omitted `V8_REGEXP`, `V8_STRING_OBJECT`, and `V8_BIGINT_OBJECT` from the object reference table, shifting every subsequent `kObjectReference` index off by one; all three now occupy their reference-table slots, and `logRecords` guards `stats.goodFrames` against a missing `stats` argument.
+- **TeleAgent multi-account directory import, per-account failure isolation, and env-aware discovery (`format: "teleagent"`)**: `import_chat` and `dryRun` preview in directory mode now accept a single account directory, the `users/` directory, or the `TeleAgent/` data root, importing each `<account>/teleagent.db` and aggregating results. During multi-account discovery or import, a corrupted account database is isolated and skipped (reported as a warning with the account path in discovery, or counted in `failed` during import) without failing healthy sibling accounts, while explicit single-account or single-file targets still fail loudly. Discovery and import now share the same path resolver (`TELEAGENT_HOME` > `XDG_DATA_HOME/TeleAgent` > `~/.local/share/TeleAgent`, absolute paths only), so default auto-discovery respects both environment variables.
+- **opencode V2 reader tolerates `session_v2` tables without a `model` column (TeleAgent V2 layout)**: `readOpencodeV2` previously hardcoded `SELECT ... model FROM session_v2`, failing on V2 databases without that column; it now probes table columns first, falling back to `undefined` for the session-level model while preserving message-level `data.modelID`.
+- **Codex external-agent envelope scanning bounded to linear time**: `splitExternalAgentEnvelopes` previously rescanned to the end of the text for every unclosed envelope (O(n²) worst case); it now tracks absence of each tail marker kind separately so each kind scans the remainder at most once, with identical output text and `malformed` counts.
+
+### Chores
+
+- **Clarify PR-first policy for long-tail agent sources**: updated `docs/CONTRIBUTING.md` and the feature-request issue template to state that new niche / long-tail agent sources should be contributed directly via PR following the `AGENTS.md` checklist.
+
+**Full Changelog**: [v0.26.8...v0.26.9](https://github.com/Nwflower/dsh-chat-import/compare/v0.26.8...v0.26.9)
+
+## [0.26.8] - 2026-11-18
+
+[中文](#cn-0.26.8) | [English](#en-0.26.8)
+
+<h3 id="cn-0.26.8">新增功能</h3>
+
+- **新增 jcode 会话导入（`format: "jcode"`）**：jcode 把每个会话写成一份完整 JSON 快照，位于 `~/.jcode/sessions/session_*.json`（同目录的 `.bak` 备份与 `coord.json` / `req.json` 运行状态文件不扫）。消息是 Anthropic 风格块：正文、推理、工具调用与结果按 `tool_use_id` 配对回声明它的步（孤儿与重复结果计数丢弃），`display_role=system` 的运行时注入跳过并计数，图片以 base64 载荷经宿主附件落地（拿不到字节降级占位并计数）。标题取 `title` > `short_name`（jcode 的会话人名）> 首条真实提问；纳秒精度时间戳截断到毫秒。目录批量、`local-jsonl` 路径特征自动识别、发现层与面板同步登记。
+- **新增 Cherry Studio 会话导入（`format: "cherrystudio"`）**：Cherry Studio 的 Agent 把会话写成 Claude Code 同构的 JSONL，位于 `%APPDATA%/CherryStudio/Data/Agents/.claude/projects/<workspace>/<sessionId>.jsonl`（升级前的旧布局 `.claude/projects` 并列扫描）。记录形状可直接复用 Claude 转换器，唯一差异是**流式快照重复**——同一条回复随流追加 3–4 次（新 uuid、同一 `requestId`/`message.id`、正文逐次变长），原样导入会把一条回复拆成多条前缀消息；新增的转换器按调用键折叠、保留最长快照后再转换（本机 15 个主会话实测 804→478 条消息，剔除 326 条前缀）。子代理转录（`<sessionId>/subagents/agent-*.jsonl`）与其它来源同口径跳过。来源侧无压缩记录，不声明 `fullHistory`。
+
+<h3 id="cn-0.26.8">体验优化</h3>
+
+- **侧栏导入按钮采用 footer 动作共享契约：几何与「设置」入口同族，容量判定跨插件收敛**：footer 行的几何由各注册插件自负责，多插件同槽时高矮圆角不一、文字各自抢位。现在本插件按共享规范落地两种形态：文字态 42px 高、9px 内边距、6px gap、12px 圆角、16px 图标；图标态 36×36、同样 12px 圆角（不再是 50%）、18px 图标；两态外边距恒 `4px 2px`，键盘焦点显 2px 品牌色焦点环。形态判定改用与自身形态无关的输入——同行占位者数 count 与行宽 rowWidth：`count≤2` 且 `rowWidth≥count*112+(count-1)*4+16` 才保留文字，否则所有占位者一律图标态（全有或全无，采用同一契约的插件独立求值即收敛，不再「一个带字两个不带」）；不再给宿主行注入 flex-wrap，整宽行形态只保留给纵排/换行容器这类容器形状。仅 1 个占位者时按钮与设置行同宽，≥2 个时固定内容宽、不吃同槽空间；注册 order 从 0 改为 20（会话/数据类档）。
+
+<h3 id="cn-0.26.8">问题修复</h3>
+
+- **重启后打不开的存量导入会话，普通重导即自动修复**：旧版转换器写出的日志缺 protected system head、或标题引用未随事件重排重映射，宿主读取这类日志即拒载（如 `title messageSeqs must name an earlier event`）；日志 append-only，升级插件不修复存量工件，而「源未变 → 跳过」的幂等闸又把「升级后重导一次」这个自然修复动作静默跳过。现在 registry 记录带形状戳，缺戳的旧记录在跳过生效前对目标日志做一次性校验：干净则补戳、照常跳过；损坏则按重导基线守卫自动修复——纯镜像（未被续聊）同 id 原地重建（`status: "replaced"`、`repaired: "legacy-shape"`），已续聊或读不回的日志保守另铸干净副本（`reimported.reason: "legacy-shape"`），旧会话收进 `copies`，绝不销毁无法检查或用户聊过的日志。增量续写同样先校验再写；输出 schema 新增 `repaired` 字段与 `legacy-shape` 重导缘由。`verify_session` 对读不回的日志大声报 `stored-log-unreadable`（`ok: false` + 修复提示），不再静默按空日志报健康。
+- **CodeArts Desktop 空字符串工具输出不再序列化成字面 `""`**：`tool_output` / `error` 是空串时此前跳过字符串分支掉进 JSON 序列化兜底，结果正文变成两个引号；现在空串继续往下一级回退（`tool_output` → `error` → `title`），全空则留空正文，非字符串值的 JSON 序列化行为不变。
+- **伴生 JSONL 判定认 `.zstd` 压缩变体**：`isSidecarJsonl` 此前只挡 `.jsonl` 裸后缀，`*.index.jsonl.zstd` / `*.events.jsonl.zstd` 在它与 file-import 的 `isImportableName` 之间口径不一；现在两处都按 `.jsonl(.zstd)?` 同口径排除。
+- **发现层跳过 CodeArts 子代理会话**：explore 等子会话是独立目录，此前被发现层当成独立会话收进面板，批量导入冒出无上下文碎片。命中 `meta.parent` 或 `metadata.subagent===true` 即跳过（本机 34 会话实测 25 个均带其一）；父会话已持有子代理的完整结论，故不丢信息，与其它来源的子代理跳过同语义。
+
+<h3 id="en-0.26.8">New Features</h3>
+
+- **jcode session import (`format: "jcode"`)**: jcode writes each session as one complete JSON snapshot under `~/.jcode/sessions/session_*.json` (the `.bak` backups and `coord.json` / `req.json` runtime-state files in the same directory are not scanned). Messages are Anthropic-style blocks: prose, reasoning, tool calls and results paired back to the step that declared them by `tool_use_id` (orphan and duplicate results dropped and counted), runtime injections with `display_role=system` skipped and counted, and base64 image payloads landed as host attachments (unrestorable bytes degrade to placeholders and are counted). Titles come from `title` > `short_name` (jcode's session name) > the first real prompt; nanosecond timestamps are truncated to milliseconds. Directory batches, `local-jsonl` path-hint auto-detection, discovery and the panel are registered alongside.
+- **Cherry Studio session import (`format: "cherrystudio"`)**: Cherry Studio's agent writes sessions as Claude-Code-shaped JSONL under `%APPDATA%/CherryStudio/Data/Agents/.claude/projects/<workspace>/<sessionId>.jsonl` (the pre-upgrade `.claude/projects` layout is scanned alongside). The record shape reuses the Claude converter; the one difference is **streaming snapshot duplication** — the same reply is appended 3–4 times as the stream progresses (new uuid, same `requestId`/`message.id`, growing text), so a plain read turns one reply into several prefix messages. The new converter collapses a run by its call key and keeps the longest snapshot before converting (804→478 messages across 15 real main sessions, 326 prefixes dropped). Subagent transcripts (`<sessionId>/subagents/agent-*.jsonl`) are skipped like every other source. The store carries no compaction records, so it does not declare `fullHistory`.
+
+<h3 id="en-0.26.8">Improvements</h3>
+
+- **Sidebar import button adopts the shared footer-action contract: geometry matches the Settings trigger, capacity decisions converge across plugins**: each registrant owns its footer-row geometry, so co-installed plugins produced mixed heights/radii and raced for label space. The button now implements the shared spec's two forms: label form 42px tall, 9px inline padding, 6px gap, 12px radius, 16px icon; icon form 36×36 with the same 12px radius (no longer 50%), 18px icon; both forms carry `margin: 4px 2px` and a 2px brand-color keyboard focus ring. The form decision now uses form-independent inputs — occupant count and row width: labels survive only while `count≤2` and `rowWidth≥count*112+(count-1)*4+16`, otherwise every occupant collapses to the icon form (all-or-nothing; plugins adopting the same contract evaluate the same rule independently and converge, instead of "one labelled, two icons"). The plugin no longer injects flex-wrap into the host row; the full-width row form is reserved for container shapes (vertical / already-wrapping containers). With a single occupant the button matches the Settings row width; with ≥2 it keeps a fixed content width and never eats a peer's space. Registration order moved from 0 to 20 (the session/data band).
+
+<h3 id="en-0.26.8">Bug Fixes</h3>
+
+- **Legacy imported sessions that fail to reopen now repair on a plain re-import**: logs written by older converter versions lack the protected system head or carry title references that were never remapped after event renumbering; the host refuses to read such logs (e.g. `title messageSeqs must name an earlier event`). Logs are append-only, so upgrading the plugin does not repair existing artifacts, and the "source unchanged → skip" idempotent gate silently skipped the natural "re-import once after upgrading" action. Registry records now carry a shape stamp: before the skip takes effect, an unstamped legacy record gets a one-time check of the target log — healthy logs are stamped and skip as usual; corrupt logs are repaired under the re-import baseline guard. A pure mirror (never chatted in) is rebuilt in place under the same id (`status: "replaced"`, `repaired: "legacy-shape"`); a continued or unreadable log conservatively gets a clean copy (`reimported.reason: "legacy-shape"`) while the old session is kept in `copies` — a log that cannot be inspected, or that the user has chatted in, is never destroyed. Incremental appends run the same check before writing; the output schema gains the `repaired` field and the `legacy-shape` re-import reason. `verify_session` now reports `stored-log-unreadable` (`ok: false` plus a repair hint) for logs it cannot read back, instead of silently treating them as healthy.
+- **CodeArts Desktop: empty-string tool output no longer serializes to a literal `""`**: when `tool_output` / `error` is an empty string it used to fall through to the JSON-stringify fallback, turning the result body into two quote characters; empty strings now fall through to the next level (`tool_output` → `error` → `title`) and leave the body empty when nothing remains, while non-string values still serialize as before.
+- **Sidecar JSONL detection recognizes `.zstd` compressed variants**: `isSidecarJsonl` previously matched only the bare `.jsonl` suffix, so `*.index.jsonl.zstd` / `*.events.jsonl.zstd` were judged inconsistently between it and `isImportableName` in file-import; both now exclude `.jsonl(.zstd)?` with the same rule.
+- **Discovery skips CodeArts sub-agent sessions**: explore and other sub-agent sessions are separate directories that the discovery layer used to collect as independent sessions, flooding the panel with context-less fragments on batch import. A session is now skipped when `meta.parent` or `metadata.subagent===true` is set (25 of 34 local sessions carry one of these); the parent session already holds the sub-agent's full conclusion, so no information is lost — the same semantics as sub-agent skipping in the other sources.
+
+**Full Changelog**: [v0.26.7...v0.26.8](https://github.com/Nwflower/dsh-chat-import/compare/v0.26.7...v0.26.8)
+
+## [0.26.7] - 2026-11-14
+
+[中文](#cn-0.26.7) | [English](#en-0.26.7)
+
+<h3 id="cn-0.26.7">问题修复</h3>
+
+- **工具调用之后的正文不再破坏 `tool_use` / `tool_result` 的相邻关系，受影响的导入会话恢复续聊**：opencode 在 `edit` / `write` 类工具成功后必定写入 `patch` part，`subtask` part 同理，两者在源记录里都排在其 `tool` part 之后，转换后同一条 assistant 消息就成了「工具调用在前、正文在后」。宿主把内容块摊成 provider 消息时，`tool_use` 与它的 `tool_result` 因此不再紧邻，用户在这种会话里发出的第一条新消息被接口以 `400 INVALID_REQUEST` 拒收——浏览历史一切正常，只有续聊才会暴露。转换层现在在合成前把每条 assistant 消息的正文统一排在工具调用之前：多个并行调用保持原有相对顺序，`tool-call` 是消息的最后一批块，所有经共享漏斗的来源一处生效；`format: "dsh"` 的日志重导入路径同样套用，所以把早期导入过的会话再导一次就能得到合规块序。存量会话的日志 append-only，修复动作是 `force: true` 重导。
+- **`verify_session` 新增 `text-after-tool-call`**：工具调用与结果的配对、step 坐标全部成立、浏览历史也看不出问题的会话，仍可能因为同一条 assistant 消息内工具调用之后还跟着正文而在续聊时被接口拒收。这项检查逐条点名这类会话，报出条数与首个定位 seq，并在 `repairHints` 里给出 `force: true` 重导的建议——不必等到第一条新消息失败才发现。
+
+<h3 id="en-0.26.7">Bug Fixes</h3>
+
+- **Body text after a tool call no longer separates `tool_use` from `tool_result`, so affected imported sessions can be continued**: opencode always writes a `patch` part after a successful `edit` / `write` tool (and a `subtask` part likewise), and both sit after that tool's part in the source record, so the converted assistant message ended up with the tool call first and body text after it. When the host flattens the content blocks into provider messages, `tool_use` and its `tool_result` are no longer adjacent, and the first new message sent in such a session is rejected with `400 INVALID_REQUEST` — browsing the history looks perfectly fine, only continuing the session exposes it. The converter layer now lays every assistant message's body out ahead of its tool calls before synthesis: parallel calls keep their relative order and `tool-call` blocks close the message, applied once in the shared funnel for every source that goes through it. The `format: "dsh"` log re-import path follows the same rule, so re-importing a session imported by an earlier version yields the legal block order. Existing sessions live in append-only logs, so the fix is a `force: true` re-import.
+- **`verify_session` reports `text-after-tool-call`**: a session can pass every tool-call↔result pairing and step-coordinate check and still be rejected when continued, because one assistant message carries body text after a tool call. The new check names such sessions, reports how many messages are affected and the first offending seq, and its `repairHints` recommends a `force: true` re-import — no need to wait for the first failing message.
+
+**Full Changelog**: [v0.26.6...v0.26.7](https://github.com/Nwflower/dsh-chat-import/compare/v0.26.6...v0.26.7)
+
+## [0.26.6] - 2026-11-11
+
+[中文](#cn-0.26.6) | [English](#en-0.26.6)
+
+<h3 id="cn-0.26.6">问题修复</h3>
+
+- **Codex 压缩 rollout（`rollout-*.jsonl.zst`）可发现、可导入**：Codex 0.167+ 把已结束的历史会话压缩为 `.jsonl.zst`，此前只认明文 `.jsonl`，绝大多数会话在扫描、`scan_discover`、`import_chat({ format: "codex" })` 与预览中被静默忽略。现在发现层与导入层统一匹配两种后缀，读取前用与 DSH `.zstd` 相同的 fzstd 多帧解码器解压（发现层只解到文件头够用即停，不整份解压）；同一页明文与压缩形态并存时按 mtime 取较新的一份，`.jsonl → .jsonl.zst` 归档改后缀后沿用原导入记录，重导报告 `already-imported`，不重复建会话。目录导入、单文件导入、面板与预览同口径，`codex` 来源的 path 形状说明同步更新。
+- **Codex 目录导入按 thread 合并分页链**：目录模式原先只按文件路径分链，同一会话被拆成多页时每页各导成一条会话；现在收集时带上文件名，与单文件导入的链解析同一口径，一条链只落一条会话。
+
+<h3 id="en-0.26.6">Bug Fixes</h3>
+
+- **Compressed Codex rollouts (`rollout-*.jsonl.zst`) are discovered and imported**: Codex 0.167+ archives finished sessions as `.jsonl.zst`, but the source only matched plain `.jsonl`, so the vast majority of sessions were silently skipped by scanning, `scan_discover`, `import_chat({ format: "codex" })` and preview. Discovery and import now accept both suffixes, and compressed pages are decompressed before conversion with the same multi-frame fzstd decoder used for DSH `.zstd` logs (discovery decodes only as much of the head as it needs, never the whole file). When a page exists in both forms the newer file wins; a rollout that later switches from `.jsonl` to `.jsonl.zst` keeps its existing import record, so re-import reports `already-imported` instead of creating a duplicate session. Directory import, single-file import, the panel and preview all share these semantics, and the `codex` path-shape description is updated.
+- **Codex directory imports merge paginated chains by thread**: directory mode used to chain files by path alone, so a paginated session was imported as one session per page. The collector now carries the file name, matching the single-file chain resolver, so one chain becomes one session.
+
+**Full Changelog**: [v0.26.5...v0.26.6](https://github.com/Nwflower/dsh-chat-import/compare/v0.26.5...v0.26.6)
+
+## [0.26.5] - 2026-11-09
+
+[中文](#cn-0.26.5) | [English](#en-0.26.5)
+
+<h3 id="cn-0.26.5">新增功能</h3>
+
+- **新增 openCoWork / NextCoWork 导入源**：`import_chat({ format: "opencowork", path })` 与面板按 SQLite schema 自动识别旧 openCoWork 的 `~/.open-cowork/data.db`（`content` + `sort_order`）和 NextCoWork 的 `~/.next-cowork/data/nextcowork.db`（`parts` + `ordinal`），可直接传库文件、应用根或 NextCoWork 的 `data/` 子目录。保留正文、thinking、工具调用与结果、标题、cwd 和源时间；旧版 `content` 兼容 JSON 字符串、block 数组与普通文本，新版只含工具结果的 user 消息不会误开新回合，`parent_session_id` 非空的 NextCoWork 子代理会话不单独导入。未知或畸形块计入 `unknownEvents`，未配对工具结果计入 `orphanResults`，无法还原的图片引用计入 `imagesDegraded`。一库多会话支持 `sessionIds`、WAL 增量、幂等重导和零副作用预览；需要旁读附件文件的图片与原生压缩检查点暂不还原。
+
+<h3 id="cn-0.26.5">问题修复</h3>
+
+- **超过约 512 MiB 的整读文本在读取前给出明确错误**：标准单文件导入、单文件 / 目录预览、面板「从文件导入」及 Codex 自有读取链现在先按 Node.js `MAX_STRING_LENGTH` 检查源文件字节数，超限返回带路径、实际大小与拆分建议的 `TRANSCRIPT_TOO_LARGE`，不再把 V8 的 `Cannot create a string longer than 0x1fffffe8 characters` 内部错误直接暴露给用户；Codex 分页 rollout 除逐页检查外还把页间换行计入合并后的总预算，多页各自合规但拼接后超限同样会在读取前拒绝。检查发生在 `readText` 之前，未变化来源的幂等短路径不受影响。
+- **DSH 自身会话日志导入后重启打不开：补 protected system head 并重映射标题引用**：`format: "dsh"` 转换时整类丢弃源日志的 `system/message`（运行时头状态），却没有补回 protected head——宿主续聊写系统提示词时 v3→v4 迁移以 `system/message requires a protected first surface head` 拒载整份日志；同时 `session/title` 的 `messageSeqs` 仍是源日志编号，事件重排后命中 `title messageSeqs must name an earlier event`。现在转换器在首个 `step/start` 之后、任何 surface 事件之前补一条空 head（整份日志没有 step 时补一个只装 head 的空 step；旧版注入声明排在首个 step 之前时把它挪进该 step），并把 `session/title.messageSeqs` 与 `sourceEventSeqs` 一起做两段 seq 重映射：`user` 标题的引用置空，非 user 标题的引用全部悬空时丢弃该条标题（标题文本仍保留，由导入层的来源标题覆盖）。`verify_session` 新增 `system-head-missing`（surface 首事件不是 protected head）与 `title-message-seqs`（标题引用不再指向更早、互不重复的人类 user/message）两类检查，存量旧形状给出 `force: true` 重导提示；增量续写的尾片校验跳过这两条跨事件检查，避免每次续写误报。
+
+<h3 id="en-0.26.5">New Features</h3>
+
+- **New import source: openCoWork / NextCoWork**: `import_chat({ format: "opencowork", path })` and the panel detect legacy openCoWork's `~/.open-cowork/data.db` (`content` + `sort_order`) and NextCoWork's `~/.next-cowork/data/nextcowork.db` (`parts` + `ordinal`) by SQLite schema, accepting the database file, application root, or NextCoWork's `data/` subdirectory. Text, thinking, tool calls and results, titles, cwd and source timestamps are preserved. Legacy `content` accepts JSON strings, block arrays and plain text; NextCoWork user messages containing only tool results do not open a spurious turn, and sessions with `parent_session_id` are excluded as sub-agent transcripts. Unknown or malformed blocks are reported as `unknownEvents`, unpaired tool results as `orphanResults`, and unrestorable image references as `imagesDegraded`. Both databases support `sessionIds`, WAL-aware incremental imports, idempotent re-import and zero-side-effect previews. Image references requiring sidecar attachment files and native compaction checkpoints are not reconstructed yet.
+
+<h3 id="en-0.26.5">Bug Fixes</h3>
+
+- **Whole-text inputs above roughly 512 MiB now fail with an explicit error before reading**: standard single-file import, single-file / directory preview, the panel's Import from File flow, and Codex's own read pipeline now check source byte size against Node.js `MAX_STRING_LENGTH`. Oversized inputs return `TRANSCRIPT_TOO_LARGE` with the path, actual size and advice to split the source instead of exposing V8's internal `Cannot create a string longer than 0x1fffffe8 characters` error. Paginated Codex rollouts check both each page and the combined budget including newline separators, so pages that pass individually are still rejected before reading when their joined text would exceed the limit. The check runs before `readText`; the no-read idempotent short path for unchanged sources is unchanged.
+- **DSH session logs no longer fail to reopen after import: restore the protected system head and remap title references**: converting `format: "dsh"` dropped the source log's `system/message` events (runtime head state) without writing a replacement protected head, so when the host continued the conversation and wrote its own system prompt, the v3→v4 migration rejected the whole log with `system/message requires a protected first surface head`. At the same time `session/title.messageSeqs` still carried source-log sequence numbers, and once events were reordered the log hit `title messageSeqs must name an earlier event`. The converter now inserts an empty head after the first `step/start` and before any surface event (an empty step that carries only the head when the log has no step at all, and the legacy injected declaration is moved into that step when it originally preceded it), and remaps `session/title.messageSeqs` together with `sourceEventSeqs`: `user` titles get empty references, and a non-user title whose references all dangle is dropped while its text is kept for the import layer's source-title override. `verify_session` gains `system-head-missing` (the first surface event is not the protected head) and `title-message-seqs` (a title reference no longer names an earlier, distinct human user/message), suggesting `force: true` re-import for the legacy shape; tail validation during an incremental append skips both cross-event checks so ongoing continuation does not raise false alarms.
+
+**Full Changelog**: [v0.26.4...v0.26.5](https://github.com/Nwflower/dsh-chat-import/compare/v0.26.4...v0.26.5)
+
 ## [0.26.4] - 2026-11-02
 
 [中文](#cn-0.26.4) | [English](#en-0.26.4)

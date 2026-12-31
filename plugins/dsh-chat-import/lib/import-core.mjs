@@ -18,6 +18,7 @@
 
 import { isAbsolute, join } from 'node:path'
 import { createHash } from 'node:crypto'
+import { constants as bufferConstants } from 'node:buffer'
 import { markTrimmedSource } from './budget.mjs'
 import { forgetWorkspaceIgnore } from './ignore.mjs'
 import { validateSessionEvents } from './convert/index.mjs'
@@ -31,7 +32,7 @@ import {
   rememberImport, listPersistedIds, argsFingerprint, decideSingle, decideMulti, mintForceSessionId, storedEventCount,
   beginRegistryBatch, endRegistryBatch,
 } from './imports.mjs'
-import { loadKnownRecord, singleShortPath, multiShortPath, sqliteWalSig } from './import-state.mjs'
+import { loadKnownRecord, singleShortPathChecked, multiShortPath, sqliteWalSig } from './import-state.mjs'
 import {
   collectJsonlFiles, createBatchTally, tallyItem, batchSummary, batchItem, failedItem,
 } from './import-batch.mjs'
@@ -74,7 +75,7 @@ export function attachConversionDetails(out, res) {
   // 后端工具调用数、无法映射的结果块数、未知输出块数、畸形工具参数数；Copilot CLI 的
   // 未知事件 / 未导入附件 / 无声明的工具调用 / 无调用的执行结果。
   // 失败要大声：这些计数原本只停在转换器返回值，工具结果里看不到。
-  for (const k of ['metaMessages', 'toolUseResultsMerged', 'backendToolCalls', 'droppedToolResultBlocks', 'droppedMalformedOutputs', 'droppedMalformedArgs', 'missingToolInputs', 'missingToolOutputs', 'droppedInjected', 'resetBoundaries', 'unknownEvents', 'droppedAttachments', 'unannouncedToolCalls', 'orphanResults']) {
+  for (const k of ['metaMessages', 'toolUseResultsMerged', 'backendToolCalls', 'droppedToolResultBlocks', 'droppedMalformedOutputs', 'droppedMalformedArgs', 'missingToolInputs', 'missingToolOutputs', 'droppedInjected', 'resetBoundaries', 'unknownEvents', 'droppedAttachments', 'unannouncedToolCalls', 'orphanResults', 'collapsedSnapshots', 'collapsedChars']) {
     if (typeof out[k] === 'number' && out[k] > 0) res[k] = out[k]
   }
   // imagesDegraded 两个来源同口径相加：宿主层（runDecision 附件落地失败 / storeImages 关）
@@ -272,9 +273,9 @@ export async function runDecision(ctx, decision, registryDir, sourcePath, persis
     imageTally.degraded += r.degraded
     return r.events
   }
-  const check = (events) => {
+  const check = (events, tail = false) => {
     if (!Array.isArray(events) || events.length === 0) return
-    const r = validateSessionEvents(events)
+    const r = validateSessionEvents(events, { tail })
     if (!r.ok) {
       validation.ok = false
       const room = 20 - validation.problems.length
@@ -355,7 +356,9 @@ export async function runDecision(ctx, decision, registryDir, sourcePath, persis
   const appendTail = async (targetId, events) => {
     await materialize(events, targetId)
     await appendHostEvents(ctx, targetId, events)
-    check(events)
+    // 尾片不含会话头部（protected head / session/title），跨事件检查要跳过，否则每次
+    // 增量续写都会误报 system-head-missing
+    check(events, true)
   }
 
   if (decision.__action === 'create') {
@@ -505,6 +508,19 @@ export async function commitSingle(ctx, out, state) {
   return attachConversionDetails(out, await decideAndRunSingle(ctx, out, state))
 }
 
+// 整读转换器接收一个完整字符串。按 V8 MAX_STRING_LENGTH 对源文件字节数设保守上限，
+// 在 IO 前拒绝可能超长的输入，不把 V8 的内部错误直接暴露给用户。多字节 UTF-8 文件
+// 解码后的 UTF-16 code unit 数可能低于字节数，因此这是有意的整读限制，不是精确预测。
+export function assertTextReadLimit(stat, sourcePath) {
+  if (!stat || stat.type !== 'file' || !Number.isFinite(stat.size) || stat.size <= bufferConstants.MAX_STRING_LENGTH) return
+  const actualMiB = (stat.size / 1024 / 1024).toFixed(1)
+  const limitMiB = Math.round(bufferConstants.MAX_STRING_LENGTH / 1024 / 1024)
+  throw Object.assign(new Error(
+    '文件过大，无法导入：' + sourcePath + '（' + actualMiB + ' MiB）超过整读安全上限（约 '
+      + limitMiB + ' MiB，按 Node.js 单字符串上限设置）。请按完整记录拆分源文件后重试。',
+  ), { code: 'TRANSCRIPT_TOO_LARGE', sizeBytes: stat.size, limitBytes: bufferConstants.MAX_STRING_LENGTH })
+}
+
 // 解析单个 transcript（状态机入口）：stat → registry 短路径判定 → 读取转换 →
 // decideSingle 决策落盘 → 归组。幂等键 = sourcePath（fs 服务归一化路径）。persisted
 // 可传入共享快照（批量模式），缺省按需取一次。
@@ -513,9 +529,10 @@ export async function importTranscript(ctx, target, args, convert, { registryDir
   const stat = await ctx.fs.stat(target)
   const state = await loadKnownRecord(ctx, sourcePath, { registryDir, persisted })
   const fingerprint = argsFingerprint(args, fingerprintKeys)
-  const skip = singleShortPath(state.known, args, fingerprint, stat)
+  const skip = await singleShortPathChecked(ctx, state.known, args, fingerprint, stat, { registryDir, sourcePath })
   if (skip) return skip
 
+  assertTextReadLimit(stat, sourcePath)
   const raw = readText ? await readText(ctx, target) : await ctx.fs.readText(target)
   // expectedHash：调用方可传入源文件 SHA-256 做强校验；不匹配失败大声，不落盘。
   if (typeof args.expectedHash === 'string' && args.expectedHash) {
@@ -636,15 +653,16 @@ export async function commitMulti(ctx, { known, items, preSkipped = [], extraSki
  * 签名，selection 守卫选择性补导）→ load(path) 读源并逐会话转换 → commitMulti。恒返回
  * 批量形态。load 只在短路径不成立时调用，返回 commitMulti 的源侧字段
  * { items, preSkipped?, extraSkipped?, total?, sourceIds? }。sourcePath 缺省取 target 的
- * 显示路径（伪路径来源显式给出幂等键）。
+ * 显示路径（伪路径来源显式给出幂等键）。contentSignature(path) 给目录形态的库（LevelDB）：
+ * 往目录里已有文件追加不改变目录 stat，签名与 WAL 签名同位存进记录的 walSig。
  */
-export async function importMultiSource(ctx, target, args, { sourcePath, registryDir, persisted, subTable = 'sessions', fingerprintKeys = [], sqlite = false, selection, importFormat, load }) {
+export async function importMultiSource(ctx, target, args, { sourcePath, registryDir, persisted, subTable = 'sessions', fingerprintKeys = [], sqlite = false, contentSignature, selection, importFormat, load }) {
   const path = sourcePath ?? (target.displayPath || ctx.fs.processPath(target))
   const stat = await ctx.fs.stat(target)
   const state = await loadKnownRecord(ctx, path, { registryDir, persisted, kind: 'multi', subTable })
   const fingerprint = argsFingerprint(args, fingerprintKeys)
   // WAL 边车签名：主文件 stat 不变不代表库内容不变（WAL 未 checkpoint）
-  const walSig = sqlite ? await sqliteWalSig(ctx, path) : undefined
+  const walSig = contentSignature ? contentSignature(path) : sqlite ? await sqliteWalSig(ctx, path) : undefined
   const skip = multiShortPath({ ...state, subTable, path, args, fingerprint, stat, walSig, selection })
   if (skip) return skip
   const loaded = await load(path)
@@ -678,7 +696,7 @@ export function previewEntry(out, args) {
   if (out.meta && typeof out.meta.cwd === 'string' && out.meta.cwd) entry.cwd = out.meta.cwd
   if (out.meta && typeof out.meta.createdAt === 'number') entry.createdAt = out.meta.createdAt
   if (out.skipReason) entry.skipReason = out.skipReason
-  for (const key of ['missingToolInputs', 'missingToolOutputs', 'droppedToolResultBlocks']) {
+  for (const key of ['missingToolInputs', 'missingToolOutputs', 'droppedToolResultBlocks', 'collapsedSnapshots', 'collapsedChars']) {
     if (out[key] > 0) entry[key] = out[key]
   }
   // 三级探测的可解释信息（local-jsonl / 文件导入）：命中格式、判据与**每个候选格式的
@@ -704,6 +722,7 @@ export function previewConverted(out, args) {
 // 标准单文件预览：readText + convert（与 importTranscript 同源），零副作用。
 export async function previewTranscript(ctx, target, args, convert, { readText } = {}) {
   const sourcePath = target.displayPath || ctx.fs.processPath(target)
+  assertTextReadLimit(await ctx.fs.stat(target), sourcePath)
   const raw = readText ? await readText(ctx, target) : await ctx.fs.readText(target)
   return previewConverted(convert(raw, { ...args, sourcePath }), args)
 }
@@ -728,6 +747,7 @@ export async function previewDirectory(ctx, dirTarget, args, { convert, deriveAr
   await (collect || collectJsonlFiles)(ctx, dirTarget, files, args.recursive !== false, args)
   return previewEach(ctx, files, async (target, path) => {
     const derived = deriveArgs ? await deriveArgs(target) : {}
+    assertTextReadLimit(await ctx.fs.stat(target), path)
     const raw = readText ? await readText(ctx, target) : await ctx.fs.readText(target)
     return previewConverted(convert(raw, { ...args, ...derived, sourcePath: path }), args)
   })

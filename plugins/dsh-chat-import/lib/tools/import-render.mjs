@@ -3,7 +3,7 @@
 // 文案按来源 spec 的 label 取批量单位（「文件」/「会话」/「线程」）与跳过原因，sourceLabel
 // 进「非 X transcript」提示。只读结果字段，不拼入任何会话内容（畸形行只报行号与 kind）。
 // 跳过原因要说全（storedShrunk / sourceShrunk / changedInPlace / argsChanged / budgetChanged /
-// appendedSkipped / backfilled，见 docs/architecture.md D13）：用户看到「已存在，跳过」时必须
+// appendedSkipped / olderTurnsSkipped / backfilled，见 docs/architecture.md D13）：用户看到「已存在，跳过」时必须
 // 知道为什么、要不要 force。
 
 // 裁剪上报摘要（trimmed 存在时追加一句人类可读说明）
@@ -46,6 +46,7 @@ function detailsNote(v) {
   if (v.droppedAttachments) counts.push('未导入附件 ' + v.droppedAttachments + ' 个')
   if (v.unannouncedToolCalls) counts.push('无声明补出的工具调用 ' + v.unannouncedToolCalls + ' 次')
   if (v.orphanResults) counts.push('无调用的执行结果 ' + v.orphanResults + ' 条')
+  if (v.collapsedSnapshots) counts.push('折叠流式快照 ' + v.collapsedSnapshots + ' 条' + (v.collapsedChars ? '（' + v.collapsedChars + ' 字符）' : ''))
   if (v.droppedInjected) counts.push('无轮可挂的注入消息 ' + v.droppedInjected + ' 条')
   // omp 的 /clear：源侧模型视角从清空点之后开始，清空点之前的内容未进日志（fullHistory 可保留）
   if (v.resetBoundaries) counts.push('源会话清空（/clear）' + v.resetBoundaries + ' 次，清空点之前的内容未进日志')
@@ -70,6 +71,7 @@ function alreadyImportedReason(v) {
   if (v.argsChanged) return '导入参数已变化（args-changed），跳过；需要按新参数导入请用 force:true'
   if (v.budgetChanged) return '上下文预算已变化（budget-changed），跳过；需要按新预算导入请用 force:true'
   if (v.appendedSkipped) return '源文件已增长但读不到 DSH 侧日志长度，跳过增量续写'
+  if (v.olderTurnsSkipped) return '源里补回了更早的 ' + v.olderTurnsSkipped + ' 轮，无法插进已有会话（olderTurnsSkipped），跳过；需要完整副本请用 force:true'
   if (v.backfilled) return '已回填导入记录（旧版本导入的会话）'
   return '源文件未变化'
 }
@@ -79,6 +81,7 @@ function ignoreReasonText(code) {
   if (code === 'archived') return '会话在 DSH 里被归档'
   if (code === 'retracted') return '该次导入已被撤回（retract / purge）'
   if (code === 'workspace-deleted') return '所属工作区已被删除'
+  if (code === 'hidden') return '已在侧栏面板隐藏'
   return code ? '忽略记录（' + code + '）' : '忽略记录'
 }
 
@@ -93,7 +96,7 @@ function ignoredReasonOf(r) {
 }
 
 // 被忽略墓碑挡下时的一致收尾：原因 + 两条出路（永久解除 / 一次性越权），不静默计数。
-const IGNORE_WAY_OUT = '解除忽略：/unignore <sessionId|sourcePath>（永久）；或 force:true 越权导入一次'
+const IGNORE_WAY_OUT = '解除忽略：/import-ignore remove <sessionId|sourcePath>（永久）；或 force:true 越权导入一次'
 
 /**
  * 导入结果 → 一段人类可读文本。

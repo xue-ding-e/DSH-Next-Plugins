@@ -2,10 +2,12 @@
 //
 // 各源格式的 `convertXxx(raw, args)`（同目录每个来源一个文件；权威清单是 lib/discovery.mjs
 // 的 FORMATS）把原始 transcript 解析成统一的回合中间结构，再经本模块的 finishSession
-// （预算裁剪 trim.mjs + 事件合成 events.mjs）落成 DSH 事件日志，保证所有源事件纪律一致。
+// （预算裁剪 trim.mjs + tool-call 收尾归一 ir.mjs + 事件合成 events.mjs）落成 DSH 事件日志，
+// 保证所有源事件纪律一致。
 // 本模块收各源共用的基础件：格式版本、时间戳与会话 id 口径、Claude 风格内容块映射、
 // 逐行 JSONL 解析（含畸形行与疑似 secret 上报）、增量续写的尾部截取。
 import { applyBudgetTrim } from './trim.mjs'
+import { toolCallsLast } from './ir.mjs'
 import { synthesizeSession } from './events.mjs'
 import { isEnvInjectionEvent } from './shape.mjs'
 import { imageBlockFromSource } from './image.mjs'
@@ -42,11 +44,13 @@ export function parseTime(value) {
   return parseTimeMs(value) ?? Date.now()
 }
 
-// 转换器收尾：turns 先过预算裁剪（budget 缺省/非正数即不裁），再合成事件日志；extra
-//（标题、各源计数）覆盖/追加在合成结果上。compacted（实际发射了原生压缩检查点）与
-// trimmed（预算保护实际生效）只在为真时占键。synth 是 synthesizeSession 的其余入参。
+// 转换器收尾：turns 先过预算裁剪（budget 缺省/非正数即不裁），再按 tool-call 收尾归一
+//（契约见 ir.mjs 的 toolCallsLast，所有来源只经这一个漏斗，不必各自摆块序），最后合成事件
+// 日志；extra（标题、各源计数）覆盖/追加在合成结果上。compacted（实际发射了原生压缩检查点）
+// 与 trimmed（预算保护实际生效）只在为真时占键。synth 是 synthesizeSession 的其余入参。
 export function finishSession(turns, budget, synth, extra) {
   const { turns: seedTurns, trimmed } = applyBudgetTrim(turns, budget)
+  toolCallsLast(seedTurns)
   const syn = synthesizeSession({ ...synth, turns: seedTurns })
   return {
     ...syn,
@@ -88,7 +92,7 @@ export function mapContentBlock(block) {
 //     前段、结果在新增尾部）原样保留——前段 seq 未变，旧值仍指向真实调用——并计入
 //     droppedBoundaryResults；
 //   * 其余字段原样保留（surfaceOp 等随事件走，续写不重写、不附加标题）。
-export function tailSessionEvents(converted, { fromTurn, fromSeq, dropSessionEvents = true }) {
+export function tailSessionEvents(converted, { fromTurn, fromSeq, turnOffset = 0, dropSessionEvents = true }) {
   const keep = []
   const oldToNew = new Map()
   let currentTurn = null
@@ -120,6 +124,9 @@ export function tailSessionEvents(converted, { fromTurn, fromSeq, dropSessionEve
     droppedBoundaryResults,
     events: keep.map((ev, i) => {
       const next = { ...ev, seq: fromSeq + i }
+      if (turnOffset !== 0 && ev.data && typeof ev.data.turn === 'number') {
+        next.data = { ...ev.data, turn: ev.data.turn + turnOffset }
+      }
       if (Array.isArray(ev.sourceEventSeqs)) {
         next.sourceEventSeqs = ev.sourceEventSeqs.map((s) => (oldToNew.has(s) ? oldToNew.get(s) : s))
       }

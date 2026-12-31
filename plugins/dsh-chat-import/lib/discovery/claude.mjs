@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { realWorkspaceDir } from '../convert/qwen.mjs'
 import { stripPastedWrapper } from '../convert/inject.mjs'
-import { normalizeTitle } from '../convert/util.mjs'
+import { isAbsoluteLike, joinForPlatform, normalizeTitle } from '../convert/util.mjs'
 import { extractWorkbuddyUserQuery } from '../convert/workbuddy.mjs'
 import { codebuddyUserPrompt } from '../convert/codebuddy.mjs'
 import {
@@ -491,4 +491,90 @@ export const codebuddySource = {
   scan: scanCodebuddy,
   layoutProject: codebuddyLayoutProject,
   matchFile: (lower) => isJsonl(lower) && /\.codebuddy[\\/]projects[\\/]/.test(lower),
+}
+
+
+// ── Cherry Studio（github.com/CherryHQ/cherry-studio）────────────────────────
+//
+// 桌面端把 Claude Code 会话写进自己的 app data：
+//   <app data>/CherryStudio/Data/Agents/.claude/projects/<workspace>/<sessionId>.jsonl
+// 升级前的旧布局直接在 <app data>/CherryStudio/.claude/projects/…。两者并列扫，
+// 旧安装不因升级丢会话。app data 口径与 copilot-vscode 同：win32 认 %APPDATA%，
+// macOS 是 ~/Library/Application Support，其余是 $XDG_CONFIG_HOME（只认绝对路径）或 ~/.config。
+// 记录形状与 Claude Code 同构（复用 scan 的标题/主转录判定），差异只有流式快照
+// 重复，由 convert/cherrystudio.mjs 在转换前折叠。
+
+function cherryStudioAppDirs(home, env = {}, platform = process.platform) {
+  const path = (...parts) => joinForPlatform(platform, ...parts)
+  let base
+  if (platform === 'win32') base = env.APPDATA || path(home, 'AppData', 'Roaming')
+  else if (platform === 'darwin') base = path(home, 'Library', 'Application Support')
+  else base = isAbsoluteLike(env.XDG_CONFIG_HOME || '') ? env.XDG_CONFIG_HOME : path(home, '.config')
+  return [path(base, 'CherryStudio')]
+}
+
+// 两条根并列：Data/Agents 新布局与升级前直接落在应用目录下的旧布局。
+export function cherryStudioRoots(home, env = {}, platform = process.platform) {
+  const out = []
+  for (const base of cherryStudioAppDirs(home, env, platform)) {
+    out.push(joinForPlatform(platform, base, 'Data', 'Agents', '.claude', 'projects'))
+    out.push(joinForPlatform(platform, base, '.claude', 'projects'))
+  }
+  return out
+}
+
+// 路径签名自拒：只在 CherryStudio 自己的 .claude/projects 下认；避免把用户
+// 真正的 ~/.claude/projects 误标成 Cherry Studio 会话。
+function isCherryStudioRoot(target) {
+  return /CherryStudio[\\/].*?\.claude[\\/]projects([\\/]|$)/i.test(String(target))
+}
+
+async function scanCherrystudio(host, target, { bm, emit }) {
+  if (!isCherryStudioRoot(target)) return []
+  const files = []
+  await walkFiles(host, target, files, (name) => /\.jsonl$/i.test(name))
+  const out = []
+  for (const file of files) {
+    const stem = basenameOf(file.name).replace(/\.jsonl$/i, '')
+    // <sessionId>/subagents/agent-*.jsonl 是子代理辅助转录，不单独导入。
+    if (stem.startsWith('agent-')) continue
+    const st = await host.stat(file.path)
+    if (!st) continue
+    const fp = fileFingerprint(st)
+    const entries = await probeSource(bm, 'cherrystudio', file.path, fp, async () => {
+      const head = await host.readHead(file.path, HEAD_MAX_BYTES)
+      if (head === null || head === '') return []
+      const headRecs = parseJsonlHead(head)
+      const whole = st.size <= HEAD_MAX_BYTES
+      const tail = whole ? head : await host.readTail(file.path, TAIL_MAX_BYTES)
+      const tailRecs = whole ? headRecs : parseJsonlHead(tail)
+      // 与 scanClaude 同口径：文件名 stem 必须出现在转录的一端（fork 转录的
+      // 父记录拷贝使尾部也要看）。
+      const isMain = firstString(headRecs, (r) => r && r.sessionId) === stem
+        || lastString(tailRecs, (r) => r && r.sessionId) === stem
+      if (!isMain) return []
+      const sessionId = stem
+      const cwd = firstString(headRecs, (r) => r && r.cwd)
+      const createdAt = firstNumber(headRecs, (r) => (r && r.timestamp !== undefined ? parseTimeValue(r.timestamp) : undefined))
+      const title = claudeTitle(headRecs, tailRecs)
+      return [makeEntry({
+        format: 'cherrystudio', sessionId, title,
+        project: projectFromRecord(cwd, () => claudeLayoutProject(file.path)),
+        createdAt, lastActiveAt: st.mtimeMs, sourcePath: file.path, cwd,
+      })]
+    })
+    out.push(...entries)
+    await emitEach(emit, entries)
+  }
+  return out
+}
+
+export const cherrystudioSource = {
+  format: 'cherrystudio',
+  // 默认根只覆盖未移动数据的安装；~/.cherrystudio/boot-config.json 里
+  // app.user_data_path 的移动目录待真出现该配置时再补。
+  roots: (home, env) => cherryStudioRoots(home, env),
+  scan: scanCherrystudio,
+  layoutProject: claudeLayoutProject,
+  matchFile: (lower) => isJsonl(lower) && /CherryStudio[\\/].*?\.claude[\\/]projects[\\/]/i.test(lower),
 }

@@ -1,10 +1,14 @@
 // lib/workspace-group.mjs — 导入会话的工作区归组（host 面：消费 ctx.fs / ctx.workspaceRegistry）
 //
-// 宿主契约（@deepseek-ai/dsh-workspace attachSession）：会话只能挂进 **cwd 与之相等** 的
-// 工作区——它读会话 header，cwd 缺失 / 不可解析 / 不是目录 / realpath 后与 workspace.path
-// 不等，一律抛错拒绝；workspace.sessionIds 的 getter 也只返回 sessionPath(id) === record.path
-// 的 id。而客户端侧栏按 workspace.sessionIds 分组，没被计入的会话全部落进「未分组」
-// （dsh-client-ui-workspace 的 ungroupedMemberIds = list.ids 减去各工作区的 sessionIds）。
+// 宿主契约（@deepseek-ai/dsh-workspace attachSession）：DSH <0.4 要求会话 header.cwd 与
+// workspace.path 相等才挂接；0.4（workspace 存储 v3）起不再按 cwd 校验，默认环境的主目录
+// 改为新会话起始目录。本插件仍把归组前置：创建会话前选好工作区并把主目录写进 header.cwd，
+// 让导入会话在落点项目里工作，创建后再 attach。侧栏仍按 workspace.sessionIds 分组，
+// 没被计入的会话全部落进「未分组」。
+//
+// 工作区主目录的字段也随存储 v3 改了：<0.4 读 Workspace.path，0.4+ 读
+// workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)。
+// 唯一实现是 lib/workspace-ref.mjs 的 workspaceDirectory，本模块不另认一套形状。
 //
 // 两条硬约束，本模块的全部行为都由它们推出：
 //   1. 归组必须在**创建会话之前**决定：目标工作区路径要写进 header.cwd，创建之后再 attach；
@@ -27,6 +31,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { isEphemeralRunDir, isHomePath } from './cwd-map.mjs'
 import { currentIgnores, findWorkspaceIgnore, sourceIgnoreKey } from './ignore.mjs'
+import { workspaceDirectory } from './workspace-ref.mjs'
 
 /** workspaceMode 的合法取值（面板 / 工具 / 命令三处共用同一枚举）。 */
 export const WORKSPACE_MODES = ['auto', 'dedicated', 'per-project']
@@ -85,12 +90,11 @@ async function ensureWorkspacePlan(wr, dir, { mode, sourcePath, options, createD
     } catch (err) {
       return { path: null, mode, reason: 'create-failed: ' + messageOf(err), target: dir }
     }
-    if (!ws || typeof ws.path !== 'string' || ws.path === '') {
-      return { path: null, mode, reason: 'create-unavailable', target: dir }
-    }
     created = true
   }
-  return { path: ws.path, mode, workspace: ws, created, target: dir }
+  const path = workspaceDirectory(wr, ws)
+  if (!path) return { path: null, mode, reason: 'create-unavailable', target: dir }
+  return { path, mode, workspace: ws, created, target: dir }
 }
 
 /**
@@ -115,7 +119,7 @@ export async function planWorkspaceGroup(ctx, meta, sourcePath, options = {}) {
 
   if (mode === 'dedicated') return ensureWorkspacePlan(wr, dir, dedicated)
 
-  // ① cwd 已是某个工作区：沿用（仍按 ws.path 归一——宿主按 realpath 逐字比对 header.cwd）
+  // ① cwd 已是某个工作区：沿用（按工作区主目录归一——旧宿主按 realpath 比对 header.cwd）
   if (cwd) {
     let existing = null
     try {
@@ -123,16 +127,18 @@ export async function planWorkspaceGroup(ctx, meta, sourcePath, options = {}) {
     } catch {
       existing = null
     }
-    if (existing && typeof existing.path === 'string' && existing.path) {
-      return { path: existing.path, mode: 'workspace', workspace: existing, created: false }
+    const existingPath = existing ? workspaceDirectory(wr, existing) : undefined
+    if (existingPath) {
+      return { path: existingPath, mode: 'workspace', workspace: existing, created: false }
     }
   }
 
   // ② 拿 cwd 当工作区（本机存在该目录时宿主才接受；主目录例外——主目录工作区会让沙箱
   //    ACL 拒绝 temp/pwsh）：会话落在真实项目下，与原生会话同区。
   //    「一次性运行目录」例外：末段是纯时间戳（CodeArts Desktop 每次启动新建的工作目录，
-  //    通常是空的）——拿它建工作区等于「一会话一个日期名工作区」，判为不可用后按 mode
-  //    处理（per-project 进未分组，auto 仍走专用导入工作区兜底）。
+  //    通常是空的），或「日期目录 + 8 位 hex 目录」两段式（Qoder 每会话在
+  //    Qoder/<日期>/<sessionId 前 8 位> 下开工）——拿它建工作区等于「一会话一个工作区」，
+  //    判为不可用后按 mode 处理（per-project 进未分组，auto 仍走专用导入工作区兜底）。
   let dropReason = cwd ? 'cwd-unusable' : 'no-cwd'
   if (cwd && isHomePath(cwd)) {
     dropReason = 'cwd-is-home'

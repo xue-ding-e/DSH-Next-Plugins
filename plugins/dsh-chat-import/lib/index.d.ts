@@ -108,15 +108,15 @@ export interface ImportOptions {
 }
 
 export type LocalJsonlFormat =
-  | 'dsh' | 'claude' | 'codex' | 'cursor' | 'reasonix' | 'pi' | 'openclaw' | 'hermes' | 'qoder' | 'vibe' | 'codearts' | 'codebuddy' | 'copilot-vscode' | 'copilot-cli'
+  | 'dsh' | 'claude' | 'codex' | 'cursor' | 'reasonix' | 'pi' | 'openclaw' | 'jcode' | 'hermes' | 'qoder' | 'vibe' | 'codearts' | 'codebuddy' | 'cherrystudio' | 'copilot-vscode' | 'copilot-cli'
   /** interchange v1 会话文档（内容标记 "interchange":"dsh-chat-import"；长尾来源与 skill 路线的落点）。 */
   | 'generic'
 
 /** import_chat 的源格式枚举（值 = 来源短名；除 local-jsonl 外与 discovery 的 ScanFormat 一致）。 */
 export type ChatFormat =
-  | 'claude' | 'codex' | 'chatgpt' | 'cursor' | 'gemini' | 'antigravity' | 'reasonix' | 'opencode'
-  | 'mimocode' | 'kilocode' | 'teleagent' | 'zcode' | 'grokbuild' | 'openclaw' | 'hermes' | 'pi' | 'omp'
-  | 'kimi' | 'qoder' | 'workbuddy' | 'codebuddy' | 'qwen' | 'trae' | 'doubao' | 'vibe' | 'codearts' | 'continue' | 'cline' | 'goose'
+  | 'claude' | 'codex' | 'chatgpt' | 'cursor' | 'gemini' | 'antigravity' | 'reasonix' | 'opencode' | 'opencowork'
+  | 'mimocode' | 'kilocode' | 'teleagent' | 'zcode' | 'grokbuild' | 'openclaw' | 'jcode' | 'hermes' | 'pi' | 'omp'
+  | 'kimi' | 'qoder' | 'workbuddy' | 'codebuddy' | 'qwen' | 'trae' | 'trae-cn' | 'doubao' | 'vibe' | 'codearts' | 'cherrystudio' | 'continue' | 'cline' | 'goose'
   | 'zed' | 'crush' | 'dsh' | 'dsh4' | 'local-jsonl' | 'copilot-vscode' | 'copilot-cli'
 
 /** import_chat 参数：公共导入参数（ImportOptions）+ 源格式 + 源专属参数。 */
@@ -127,7 +127,7 @@ export interface ImportChatOptions extends ImportOptions {
   compacted?: boolean
   /** 仅 chatgpt：'main'（默认）只重建主线程；'all' 枚举全部分支会话。 */
   branch?: 'main' | 'all'
-  /** 仅一库多会话来源（opencode / mimocode / kilocode / teleagent / trae / doubao / zcode / goose / zed / crush）：只导入指定源会话 id（缺省导入全部）。 */
+  /** 仅一库多会话来源（opencode / opencowork / mimocode / kilocode / teleagent / trae / trae-cn / doubao / zcode / goose / zed / crush）：只导入指定源会话 id（缺省导入全部）。 */
   sessionIds?: string[]
   /** 仅压缩感知来源（claude / cline / codex / continue / copilot-cli / crush / grokbuild / kimi / mimocode / kilocode / opencode / pi / omp / qoder / teleagent / zcode / zed）：true 时导入全量历史并**不发**压缩检查点（模型看到全量）；默认 false 尊重压缩（日志保全量、模型只见摘要 + 压缩点之后）。omp 另受该开关影响：false 时按 reset_boundary（/clear）切掉清空点之前的内容。该开关进参数指纹，换值须重导。名单与 `import_chat` 的描述串同源（由 spec.fullHistory 派生）。 */
   fullHistory?: boolean
@@ -147,7 +147,7 @@ export interface ImportChatOptions extends ImportOptions {
  */
 export type ImportStatus = 'imported' | 'replaced' | 'already-imported' | 'appended' | 'skipped' | 'ignored' | 'failed'
 
-export type ReimportReason = 'continued-in-dsh' | 'baseline-missing' | 'forced' | 'session-id-changed'
+export type ReimportReason = 'continued-in-dsh' | 'baseline-missing' | 'forced' | 'session-id-changed' | 'legacy-shape'
 
 export interface TrimReport {
   budget: number
@@ -215,6 +215,8 @@ export interface DecisionReport {
   appendedEvents?: number
   /** 源已增长但读不到 DSH 侧日志长度 → 不续写也不复制，跳过。 */
   appendedSkipped?: string
+  /** 源里补回了更早的轮（只缓存最近一段的来源，如 doubao），无法插进已有会话的轮数；需要完整副本用 force。 */
+  olderTurnsSkipped?: number
   sourceShrunk?: boolean
   /** DSH 侧会话日志比上次落盘的基线短（被外部截短）→ 不写、跳过。 */
   storedShrunk?: boolean
@@ -224,6 +226,8 @@ export interface DecisionReport {
   /** 旧版本导入的会话：补登 registry 记录（不重写会话）。 */
   backfilled?: boolean
   droppedBoundaryResults?: number
+  /** 存量旧形状自动修复（值 'legacy-shape'）：纯镜像同 id 重建（status 'replaced'）或保守另铸副本（reimported.reason 'legacy-shape'）。 */
+  repaired?: string
   /** 落成宿主附件的图片数（经 ctx.attachments 存成不可变对象，日志里只有引用）。 */
   images?: number
   /** 未能落地、以 [image] 文本占位导入的图片数（服务缺席 / 类型不收 / 超限 / 源无字节）。 */
@@ -268,6 +272,9 @@ export interface ImportReport extends DecisionReport {
   /** 工具调用的原始参数 / 结果未在来源文件中持久化的条数。 */
   missingToolInputs?: number
   missingToolOutputs?: number
+  /** Cherry Studio 流式快照折叠丢弃的记录条数与内容载荷总字符数（>0 才占键）。 */
+  collapsedSnapshots?: number
+  collapsedChars?: number
   /**
    * Codex Desktop「导入外部 agent 会话」展平信封的还原计数（任一 > 0 才占键）：
    * calls = 还原的 tool-call 数、results = 配上调用的结果数、
@@ -354,6 +361,8 @@ export interface PreviewEntry {
   missingToolInputs?: number
   missingToolOutputs?: number
   droppedToolResultBlocks?: number
+  collapsedSnapshots?: number
+  collapsedChars?: number
   detectedFormat?: string
   detectedBy?: 'override' | 'marker' | 'path-hint' | 'content'
   bundle?: boolean
@@ -643,10 +652,10 @@ export interface RetractResult {
 
 /** 发现层可扫描的格式（= lib/discovery.mjs 的 FORMATS；比 ChatFormat 少 local-jsonl）。 */
 export type ScanFormat =
-  | 'claude' | 'codex' | 'cursor' | 'gemini' | 'antigravity' | 'reasonix' | 'opencode' | 'mimocode'
-  | 'zcode' | 'grokbuild' | 'openclaw' | 'pi' | 'omp' | 'hermes' | 'kimi' | 'kilocode' | 'qoder'
+  | 'claude' | 'codex' | 'cursor' | 'gemini' | 'antigravity' | 'reasonix' | 'opencode' | 'opencowork' | 'mimocode'
+  | 'zcode' | 'grokbuild' | 'openclaw' | 'jcode' | 'pi' | 'omp' | 'hermes' | 'kimi' | 'kilocode' | 'qoder'
   | 'chatgpt' | 'workbuddy' | 'codebuddy' | 'qwen' | 'continue' | 'cline' | 'goose' | 'dsh4' | 'zed'
-  | 'crush' | 'teleagent' | 'trae' | 'doubao' | 'vibe' | 'codearts' | 'dsh' | 'copilot-vscode' | 'copilot-cli'
+  | 'crush' | 'teleagent' | 'trae' | 'trae-cn' | 'doubao' | 'vibe' | 'codearts' | 'dsh' | 'copilot-vscode' | 'copilot-cli' | 'cherrystudio'
 
 export type ImportStatusLabel = 'imported' | 'partial' | 'not-imported' | 'archived'
 

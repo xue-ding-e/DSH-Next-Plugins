@@ -45,6 +45,12 @@ export const DOUBAO_TEXT_BLOCK = 10000
 /** 协议存储主键（流式状态所在的那条记录）。 */
 export const DOUBAO_PROTOCOL_KEY = 'default-chat-im-protocol-store'
 
+/**
+ * 豆包 2.35+ 的协议存储主键：`im-sdk:user:<uid>:<key>`。
+ * 整键锚定、uid 段不允许含冒号，`some-other:<key>` 这类共享后缀的无关键不会被误收。
+ */
+const DOUBAO_ACCOUNT_PROTOCOL_KEY_RE = new RegExp(`^im-sdk:user:[^:]+:${DOUBAO_PROTOCOL_KEY}$`)
+
 /** 会话列表记录的 schema 前缀。 */
 export const DOUBAO_LIST_SCHEMA_PREFIX = 'conversation-list-data-'
 
@@ -84,9 +90,14 @@ export function normalizeDoubaoTask(taskId, task, stats) {
   if (!task || typeof task !== 'object') return null
   const sync = task.requestQuery && task.requestQuery.syncTask
   const meta = sync && sync.client_meta
-  const conversationId = meta && typeof meta.conversation_id === 'string' && meta.conversation_id
-    ? meta.conversation_id
-    : null
+  // 豆包 2.37+ 把 client_meta.conversation_id 写成空串，会话 id 只在每条 received
+  // 消息的 extra.conversation_id 上（同一 task 的全部消息归属同一会话，任取一条非空）。
+  const conversationId =
+    (meta && typeof meta.conversation_id === 'string' && meta.conversation_id) ||
+    Object.values(task.receivedMessages ?? {})
+      .map((r) => r && r.extra && r.extra.conversation_id)
+      .find((id) => typeof id === 'string' && id) ||
+    null
   if (!conversationId) return null
   const prompt = textOfBlocks(
     (Array.isArray(sync.messages) ? sync.messages : []).flatMap((m) => (m && Array.isArray(m.content_block) ? m.content_block : [])),
@@ -200,7 +211,11 @@ export function extractDoubaoSessions(db) {
   const stats = { skippedBlocks: 0, emptyBlocks: 0, restarted: 0, emptyConversations: 0, orphanConversations: 0 }
   const records = Array.isArray(db && db.records) ? db.records : []
   const conversations = collectDoubaoConversations(records)
-  const protocolRecords = records.filter((r) => r && r.key === DOUBAO_PROTOCOL_KEY)
+  // 豆包 2.35+ 给协议存储主键加了账户前缀（`im-sdk:user:<uid>:<key>`）；裸键是旧版形态。
+  // 带前缀形态按预期前缀整键锚定，避免把恰好共享这段后缀的无关键误收进来。
+  const protocolRecords = records.filter(
+    (r) => r && (r.key === DOUBAO_PROTOCOL_KEY || DOUBAO_ACCOUNT_PROTOCOL_KEY_RE.test(String(r.key ?? ''))),
+  )
   const { turns, restarted } = collectDoubaoTasks(protocolRecords, stats)
   stats.restarted = restarted
 
@@ -290,7 +305,7 @@ export function convertDoubaoSession(session, args = {}) {
     model: null,
     skipped: 0,
     records: session.turns.length,
-  }, { title: finalTitle, messages })
+  }, { title: finalTitle, messages, movingWindow: true }) // 本地只缓存最近一段，见 lib/turn-window.mjs
 }
 
 /**

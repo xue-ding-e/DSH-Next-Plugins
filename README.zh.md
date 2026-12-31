@@ -16,7 +16,7 @@
 
 最初七个 Next 扩展来自 DSH-Next 提交 `1813d72421df0a0675df18f219d3a28cae640da7`。Qoder Connect 和聊天导入保留为独立扩展发行所收集的本机已安装修订。各目录保留来源声明和插件许可证。
 
-Qoder Connect 0.6.4 支持 DSH 0.2.1-rc.3、0.2.2-rc.1 至 rc.4 及 0.2.3-alpha.3，历史会话沿用 `qoder1` 渠道。BrowserSkill 桥接 0.1.1 要求显式选择浏览器。聊天导入 0.26.4-fix.2 使用宿主的独占写句柄追加事件。若 Agent 已加载该会话，请重启 Harness，在打开会话之前导入。这些修改保留各包的原始许可证。
+Qoder Connect 0.6.4 支持 DSH 0.2.1-rc.3、0.2.2-rc.1 至 rc.4 及 0.2.3-alpha.3，历史会话沿用 `qoder1` 渠道。BrowserSkill 桥接 0.1.1 要求显式选择浏览器。聊天导入 0.27.3-fix.1 支持 DSH 0.4.0-alpha.2（DSH 版本要求 >=0.1.5-rc.1 <0.5.0）：通过 Session.append 加 flush 追加到活动会话，或通过 sessionPersistence 写句柄追加到冷会话，并保留 Codex 交互问答回执、预算保真与 session_index 线程标题等定制。这些修改保留各包的原始许可证。
 
 更新插件时同时维护源码与已编译的浏览器／Host 文件，运行相关测试，发布新版本后再更新 Profile 配方。Profile 发布构建器校验插件输入、制作可搬移的安装包，并锁定文件哈希。Profile 发布物不得依赖开发电脑的源码目录。
 

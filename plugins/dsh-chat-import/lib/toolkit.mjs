@@ -31,26 +31,29 @@ import {
 export const IMPORT_SPECS = new Map()
 
 // 重导语义的一句话版（docs/architecture.md D13）：源未变跳过、源增长续写新轮次、force:true
-// 另存完整副本。
-const descriptionSuffix = ' Re-import: unchanged source skipped, grown source appends new turns; force:true saves a full copy.'
+// 另存完整副本。存量旧形状的自动修复（D26）是行为细化，按常驻成本护栏下沉在
+// docs/IMPORT-GUIDE.md 的 Re-import rules（运行时 skill 按需加载），不占 schema。
+const descriptionSuffix = ' Re-import: unchanged skips; growth appends; force:true copies.'
 
 // 来源表：单一事实源。format 枚举、命令面别名、docs/IMPORT-GUIDE.md 的表格都由它派生
 //（指南表格与它的对账在 test/import-guide.test.mjs，手抄漂移会被门禁拦住）。
 export const CHAT_FORMATS = [
   ['claude', 'Claude Code JSONL (~/.claude/projects)'],
-  ['codex', 'Codex / ChatGPT CLI rollout JSONL (~/.codex)'],
+  ['codex', 'Codex / ChatGPT CLI rollout JSONL or compressed rollout (.jsonl / .jsonl.zst, ~/.codex or $CODEX_HOME)'],
   ['chatgpt', 'ChatGPT web export conversations.json (one file, all sessions)'],
   ['cursor', 'Cursor agent transcript JSONL (~/.cursor/projects)'],
   ['gemini', 'Gemini CLI session JSON (~/.gemini/history)'],
   ['antigravity', 'Antigravity session transcript (~/.gemini/antigravity / antigravity-cli)'],
   ['reasonix', 'Reasonix session JSONL (~/.reasonix/sessions)'],
   ['opencode', 'opencode db opencode.db — V1 or V2 schema (~/.local/share/opencode)'],
+  ['opencowork', 'openCoWork data.db (~/.open-cowork) or NextCoWork nextcowork.db (~/.next-cowork/data)'],
   ['mimocode', 'mimocode db mimocode.db (~/.local/share/mimocode)'],
   ['kilocode', 'Kilo Code db kilo.db (~/.local/share/kilo)'],
   ['teleagent', 'TeleAgent db teleagent.db (TeleAgent/users/<account>)'],
   ['zcode', 'z.ai zcode db.sqlite (~/.zcode/cli/db) or zcode://<sessionId>'],
   ['grokbuild', 'Grok Build session directory (summary.json + chat_history.jsonl)'],
   ['openclaw', 'OpenClaw session JSONL (~/.openclaw/agents)'],
+  ['jcode', 'jcode session JSON (~/.jcode/sessions)'],
   ['hermes', 'Hermes db state.db (~/.hermes)'],
   ['pi', 'Pi session JSONL (~/.pi/agent/sessions)'],
   ['omp', 'oh-my-pi session JSONL (~/.omp/agent/sessions)'],
@@ -60,6 +63,7 @@ export const CHAT_FORMATS = [
   ['codebuddy', 'CodeBuddy Code CLI session JSONL (~/.codebuddy/projects)'],
   ['qwen', 'Qwen Work CN (千问办公) session JSONL (~/.qwenworkcn/projects)'],
   ['trae', 'Trae Work state.vscdb (Trae/User/workspaceStorage or globalStorage)'],
+  ['trae-cn', 'Trae CN encrypted database.db (SQLCipher v4, `%APPDATA%/Trae CN/ModularData/ai-agent` or the TRAE SOLO CN twin; key via [trae-chat-exporter](https://github.com/0xnolanyu/trae-chat-exporter))'],
   ['doubao', 'Doubao Desktop chat IndexedDB (<User Data>/<profile>/IndexedDB/chrome_doubao-chat_0.indexeddb.leveldb)'],
   ['vibe', 'Mistral Vibe CLI session directory (~/.vibe/logs/session)'],
   ['codearts', 'CodeArts Desktop session directory (~/.codearts/kernel/sessions)'],
@@ -72,11 +76,12 @@ export const CHAT_FORMATS = [
   ['crush', 'Crush session db crush.db (<project>/.crush)'],
   ['dsh', 'DSH V0-V3 session logs session[.vN].jsonl[.zstd] ($DSH_HOME/sessions)'],
   ['dsh4', 'DSH V4+ session logs session.v4.jsonl[.zstd] ($DSH_HOME/sessions)'],
+  ['cherrystudio', 'Cherry Studio Claude-format JSONL (<app data>/CherryStudio/Data/Agents/.claude/projects)'],
   ['local-jsonl', 'Any local session file/dir — .jsonl/.jsonl.zstd/.json/.dshbundle.json; three-level auto-detect, parseFormat forces a parser'],
 ]
 
 // 专属参数的处理集（local-jsonl 的强制解析器枚举与 index.d.ts LocalJsonlFormat 一致）
-const PARSE_FORMATS = ['dsh', 'claude', 'codex', 'cursor', 'reasonix', 'pi', 'openclaw', 'hermes', 'qoder', 'vibe', 'codearts', 'codebuddy', 'generic', 'copilot-vscode', 'copilot-cli']
+const PARSE_FORMATS = ['dsh', 'claude', 'codex', 'cursor', 'reasonix', 'pi', 'openclaw', 'jcode', 'hermes', 'qoder', 'vibe', 'codearts', 'codebuddy', 'cherrystudio', 'generic', 'copilot-vscode', 'copilot-cli']
 
 // 全部来源共享一份公共参数表；单会话参数（sessionId / recursive）由一库多会话来源自然忽略。
 //
@@ -87,7 +92,7 @@ const COMMON_PARAMS = {
   path: {
     type: 'string',
     required: true,
-    description: 'Source transcript / database / session directory path (shape per format; see the usage skill).',
+    description: 'Source transcript / database / session directory path (shape per format).',
   },
   force: {
     type: 'boolean',
@@ -254,10 +259,14 @@ export function buildImportExecutor(ctx, spec) {
  * @param {object} opts { force, replace, budget, budgetSource, storeImages }——storeImages 缺省
  *   走 import-core 的默认（落图片，除非环境变量关闭）；转投到导不出图片的目标时传 false。
  */
-export async function importDiscoveryItem(ctx, format, sourcePath, sessionIds, { force, replace, budget, budgetSource, storeImages, workspaceMode, workspaceDir, restamp } = {}) {
+export async function importDiscoveryItem(ctx, format, sourcePath, sessionIds, { force, replace, budget, budgetSource, budgetClampedFrom, storeImages, workspaceMode, workspaceDir, restamp } = {}) {
   const spec = IMPORT_SPECS.get(format)
   if (!spec) throw new Error('未知格式: ' + format)
-  const args = { path: sourcePath, force: force === true, replace: replace === true, budget, budgetSource, importSystemPrompt: readImportPrefs(ctx).importSystemPrompt === true }
+  const args = {
+    path: sourcePath, force: force === true, replace: replace === true, budget, budgetSource,
+    ...(budgetClampedFrom !== undefined ? { budgetClampedFrom } : {}),
+    importSystemPrompt: readImportPrefs(ctx).importSystemPrompt === true,
+  }
   if (storeImages !== undefined) args.storeImages = storeImages
   // drop onto a sidebar workspace: dedicated mode pinned to that workspace's path
   if (workspaceMode) args.workspaceMode = workspaceMode
@@ -318,7 +327,7 @@ export function makeImportChatTool(ctx, specs) {
         type: 'string',
         required: true,
         enum: CHAT_FORMATS.map(([f]) => f),
-        description: 'Source format (required); see the ' + USAGE_SKILL_NAME + ' skill for each format\'s path shape.',
+        description: 'Source format (required); see the ' + USAGE_SKILL_NAME + ' skill.',
       },
       ...COMMON_PARAMS,
       ...EXTRA_PARAMS,

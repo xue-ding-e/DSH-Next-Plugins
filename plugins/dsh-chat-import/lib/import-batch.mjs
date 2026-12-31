@@ -31,11 +31,12 @@ export async function collectFiles(ctx, dirTarget, out, recursive, accept) {
   return out
 }
 
-// 会话主 transcript 的伴生 JSONL（事件日志 / 冲突日志 / 守护文件）不是会话本身，
+// 会话主 transcript 的伴生 JSONL（事件日志 / 冲突日志 / 守护文件 / 索引）不是会话本身，
 // 目录批量扫描时排除（Reasonix V2 的 <id>.events.jsonl 是 WAL，非主 transcript；
 // CodeArts Desktop 的 messages.index.jsonl 是 history.jsonl 的字节区间索引）。
+// .zstd 压缩变体同口径（与 file-import 的 isImportableName 一致，修复前只挡 .jsonl 裸后缀）。
 export function isSidecarJsonl(name) {
-  return /\.(events|conflicts|guardian)\.jsonl$/i.test(name) || /\.index\.jsonl$/i.test(name)
+  return /\.(events|conflicts|guardian|index)\.jsonl(\.zstd)?$/i.test(name)
 }
 
 // 会话 transcript 的伴生 JSON 元数据不是会话本身：CodeBuddy Code 的
@@ -123,11 +124,11 @@ export function batchSummary(tally, total, results) {
 // 单文件结果透到批量条目的可选字段（skipReason 改名 reason，其余原样）。与 tools/schema.mjs 的
 // 批量条目 properties 对账由 test/tool-surface.test.mjs 守着：漏登记即在批量里静默丢字段。
 export const BATCH_ITEM_FIELDS = [
-  'skipReason', 'error', 'appendedTurns', 'appendedEvents', 'appendedSkipped', 'sourceShrunk', 'storedShrunk',
+  'skipReason', 'error', 'appendedTurns', 'appendedEvents', 'appendedSkipped', 'olderTurnsSkipped', 'sourceShrunk', 'storedShrunk',
   'changedInPlace', 'argsChanged', 'budgetChanged', 'backfilled', 'droppedBoundaryResults', 'orphanToolResults',
   'duplicateToolResults', 'metaMessages', 'images', 'imagesDegraded', 'toolUseResultsMerged', 'backendToolCalls',
   'droppedToolResultBlocks', 'droppedMalformedOutputs', 'droppedMalformedArgs', 'missingToolInputs', 'missingToolOutputs', 'externalAgent', 'reimported',
-  'unknownEvents', 'droppedAttachments', 'unannouncedToolCalls', 'orphanResults',
+  'unknownEvents', 'droppedAttachments', 'unannouncedToolCalls', 'orphanResults', 'collapsedSnapshots', 'collapsedChars',
   'staleGhost', 'trimmed', 'skippedLines', 'secrets', 'permissionCount', 'walMerged', 'walRecords', 'compacted',
   'compactions', 'compactionSummaryMissing', 'resetBoundaries', 'droppedInjected', 'workspace', 'workspaceMode', 'workspaceCreated',
   'ungrouped', 'ungroupedReason', 'validation', 'staleRegistry',

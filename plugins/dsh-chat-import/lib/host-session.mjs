@@ -2,12 +2,13 @@
 //
 // 导入编排（lib/import-core.mjs）决定「写什么」，本模块负责「按宿主契约怎么写」：
 // 会话格式代次探测与显式代次覆盖、header 白名单与无损 JSON 清洗、按代次归一事件形状
-// （工具结果 V3/V4、V4 生产者 kind、替换标记拼写）、create（agents.create 优先，回退
-// sessionPersistence）与 append 的统一入口、「会话 id 已被占用」错误判定，以及
+// （工具结果 V3/V4、V4 生产者 kind、替换标记拼写）、create（0.4: sessionData.create →
+// agents.createFromData；旧代：agents.create；再回退 sessionPersistence）与 append 的统一入口、「会话 id 已被占用」错误判定，以及
 // sessionPersistence 两套形状（句柄式 / 直写式）的列会话 / 读事件 / 写会话 ABI——形状差异
 // 只在这里认一次（见文件末「宿主持久化 API 适配」段）。
 // 依赖 ctx（host 服务），非纯函数；不 import 任何 DSH 包。
 
+import { randomUUID } from 'node:crypto'
 import { isAbsolute } from 'node:path'
 import { shapeToolResults, SESSION_FORMAT_VERSION } from './convert/index.mjs'
 import { resolveDefaultModelInfo } from './budget.mjs'
@@ -62,15 +63,13 @@ export function sanitizeJsonValue(value, path = '', stripped = [], ancestors = n
 }
 
 // 宿主会话格式版本（meta.version 会被宿主 header 校验逐字比对，不符即拒绝创建）。
-// 插件不 import 宿主包，运行时按可用信号探测，全部不可得时退回转换层的默认版本：
-// ① 持久化服务显式暴露的版本字段（宿主未来可提供）；
-// ② 已有会话 header 的 version——宿主 list() 返回的 header 已迁移到当前格式版本，
-//    故存量里最大的 version 即宿主当前写入版本（空库无参考）。
-// 结果按 ctx 缓存：批量导入每个会话都探测一次会把 list() 变成 O(n²)。
+// 持久化服务没有显式版本时，从宿主准备的分离会话读原生 header。prepare 不注册也
+// 不落盘，因此空库首次导入也能探测。没有该能力的宿主仍可用已保存的 header 推断。
+// 缓存有来源的版本，避免批量导入反复 list()。空库的默认值不缓存，服务可能稍后才就绪。
 const hostVersionCache = new WeakMap()
 
 function explicitHostVersion(ctx) {
-  const sp = ctx.get('sessionPersistence')
+  const sp = (typeof ctx.get === 'function' ? ctx.get('sessionPersistence') : undefined) ?? ctx.sessionPersistence
   for (const v of [sp && sp.formatVersion, sp && sp.currentVersion]) {
     if (Number.isSafeInteger(v) && v >= 0) return v
   }
@@ -106,23 +105,38 @@ export async function withHostFormatVersion(ctx, version, fn) {
   }
 }
 
-// 宿主**原生**当前代次，不受 formatVersionOverrides 影响。agents.create 恒按原生代次种
-// 会话，所以「显式目标代次是否就是原生代次」必须按它判断——hostSessionFormatVersion 在
-// 覆盖生效时返回覆盖值，会让相等判断恒成立、把旧代次也塞进只认原生形状的 store。
+// 宿主**原生**当前代次，不受 formatVersionOverrides 影响。新建会话恒按原生代次种，所以
+// 「显式目标代次是否就是原生代次」必须按它判断——hostSessionFormatVersion 在覆盖生效时
+// 返回覆盖值，会让相等判断恒成立、把旧代次也塞进只认原生形状的 store。
+//
+// 0.4.0 的 sessions.prepare 改收 SessionData（旧宿主预分离会话的 id 探针抛错）；空库没有
+// header 可读时，带 sessionData 服务的宿主世代（0.2.3+，含 0.4.x）原生格式为 4。没有这个
+// 兜底，空库首次导入会回退到旧默认 3，把 V3 形状写进只认 V4 的宿主而被拒载。
 export async function hostNativeFormatVersion(ctx) {
+  const explicit = explicitHostVersion(ctx)
+  if (explicit !== undefined) return explicit
+
+  const sessions = ctx.get('sessions')
   const cached = hostVersionCache.get(ctx)
-  if (cached !== undefined) return cached
-  let version = explicitHostVersion(ctx)
+  if (cached && cached.sessions === sessions) return cached.version
+  let version
+  if (typeof sessions?.prepare === 'function') {
+    try {
+      const nativeVersion = sessions.prepare(randomUUID())?.header?.version
+      if (Number.isSafeInteger(nativeVersion) && nativeVersion >= 0) version = nativeVersion
+    } catch {
+      // 可选的会话服务未能准备分离会话，继续从已保存的 header 探测。
+    }
+  }
   if (version === undefined) {
-    // list 不可用（服务缺席 / 读盘失败）时 listPersistedHeaders 返回空数组，等价退回默认版本
     for (const header of await listPersistedHeaders(ctx)) {
       const v = header.version
       if (Number.isSafeInteger(v) && v >= 0 && (version === undefined || v > version)) version = v
     }
   }
-  if (version === undefined) version = SESSION_FORMAT_VERSION
-  hostVersionCache.set(ctx, version)
-  return version
+  if (version === undefined && ctx.get('sessionData')) version = 4
+  if (version !== undefined) hostVersionCache.set(ctx, { sessions, version })
+  return version ?? SESSION_FORMAT_VERSION
 }
 
 export async function hostSessionFormatVersion(ctx) {
@@ -303,61 +317,101 @@ export async function appendHostEvents(ctx, targetId, events) {
   const version = (await targetSessionFormatVersion(ctx, targetId)) ?? (await hostSessionFormatVersion(ctx))
   // 替换标记拼写跟宿主 runtime 世代走，可能与目标 header 代次不同 → 单独取原生代次
   const prepared = prepareHostEvents(events, targetId, version, await hostNativeFormatVersion(ctx))
-  const persistence = ctx.get('sessionPersistence')
-  if (ctx.get('agents')?.get(targetId) !== undefined) {
-    throw new Error('Incremental import requires an unloaded conversation. Restart Harness, then import before opening this conversation.')
+  const sp = ctx.get('sessionPersistence')
+  if (!sp) throw new Error('sessionPersistence 不可用')
+  // 旧宿主（直写式）：有服务级 append。0.4.0 已移除这个方法，改走下面的活 Session / 句柄路径。
+  if (typeof sp.append === 'function') {
+    await sp.append(targetId, prepared)
+    return
   }
-  if (typeof persistence?.open === 'function') {
-    const handle = await persistence.open(targetId, 'write')
-    let failure
+  const live = liveSessionOf(ctx, targetId)
+  if (live) {
+    await appendViaLiveSession(ctx, live, prepared)
+    return
+  }
+  if (typeof sp.open === 'function') {
+    const handle = await sp.open(targetId, 'write')
     try {
       await handle.append(prepared)
-      await handle.flush()
-    } catch (error) {
-      failure = error
-      throw error
+      if (typeof handle.flush === 'function') await handle.flush()
     } finally {
-      try {
-        await handle.close()
-      } catch (error) {
-        if (failure !== undefined) throw new AggregateError([failure, error], 'Incremental import failed and its write handle could not close.')
-        throw error
+      if (typeof handle.close === 'function') {
+        try {
+          await handle.close()
+        } catch (err) {
+          // 数据已写完；关句柄失败只影响写租约释放，上报而不改判导入结果
+          console.error('会话写句柄关闭失败（' + targetId + '）: ' + String((err && err.message) || err))
+        }
       }
     }
     return
   }
-  if (typeof persistence?.append !== 'function') throw new Error('Session persistence does not support incremental import.')
-  await persistence.append(targetId, prepared)
+  throw new Error('sessionPersistence 写入面不可用（需要旧式 append 或句柄式 open）')
+}
+
+// 0.4.0 的读/写都经 SessionHandle；冷会话没有活 Session 持有写句柄，可 open(id, 'write')。
+// 导入时 agents.createFromData 留在注册表里的活 Session 独占同一份写租约，直接 open 会撞
+// SessionAlreadyOwnedError，所以先认 ctx.sessions.get(id)，用 Session.append 批量追加。
+function liveSessionOf(ctx, targetId) {
+  try {
+    const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions
+    if (!sessions || typeof sessions.get !== 'function') return undefined
+    const session = sessions.get(targetId)
+    return session && typeof session.append === 'function' ? session : undefined
+  } catch {
+    // 可选 sessions 服务读取失败：按无活会话处理，后续走写句柄并如实抛错
+    return undefined
+  }
+}
+
+// Session.append 的批量入参是 [type, data, opts?] 元组；seq/time 由宿主生成（time = now）。
+// 事件的 surfaceOp / sourceEventSeqs 原样代入，ignorable 不是 append 参数（导入尾片没有它）。
+async function appendViaLiveSession(ctx, live, events) {
+  if (!Array.isArray(events) || events.length === 0) return
+  const firstSeq = events[0] && events[0].seq
+  if (typeof live.seq === 'number' && live.seq !== firstSeq) {
+    throw new Error('活会话日志与导入尾片 seq 不一致（宿主 ' + String(live.seq) + '，尾片 ' + String(firstSeq) + '）：拒绝续写')
+  }
+  const inputs = events.map((ev) => {
+    const options = {}
+    if (ev.surfaceOp !== undefined) options.surfaceOp = ev.surfaceOp
+    if (ev.sourceEventSeqs !== undefined) options.sourceEventSeqs = ev.sourceEventSeqs
+    return [ev.type, ev.data, options]
+  })
+  live.append(inputs)
+  const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions
+  if (sessions && typeof sessions.flush === 'function') await sessions.flush(live)
 }
 
 // 导入会话加入默认 preset scope + 绑定默认模型（provider/model/maxTokens），
 // 使导入会话与正常会话工具一致（read/edit/glob/grep 等 25+ 工具可见、tool_calls 为
-// 标准 JSON）且自动压缩可触发。优先走 ctx.agents.create（setup 钩子里
-// agentPresets.mount 把 agent 加入默认 preset scope；agentOptions 绑定默认模型）——
-// agents 是可选 host 服务，缺席/抛错回退 sessionPersistence 直写（导入工具本身不依赖
-// preset scope；新旧两类写入 API 的差异由 imports.mjs 的 writeSession 收敛）。
+// 标准 JSON）且自动压缩可触发。0.4.0 走 sessionData.create + agents.createFromData，
+// 旧宿主走 agents.create（setup 钩子里 agentPresets.mount 把 agent 加入默认 preset
+// scope；agentOptions 绑定默认模型）——agents 是可选 host 服务，缺席/旧路径抛错回退
+// sessionPersistence 直写（导入工具本身不依赖 preset scope）。
 // 补录预设模式：正常会话创建时 apiproxy 的 composeAgent 会把 preset id 写回
-// SessionHeader.agentPreset（UI 据此渲染「预设模式」chip）；导入路径直接调
-// agents.create 且 setup 里 mount 不返回 id，导致 header 无 agentPreset → UI 空。
+// SessionHeader.agentPreset（UI 据此渲染「预设模式」chip）；导入路径调 agent 创建时
+// setup 里 mount 不返回 id，导致 header 无 agentPreset → UI 空。
 // 这里在 create 前 resolve 默认 preset id 并写进 meta.agentPreset，让导入会话与
 // 正常会话一样显示预设模式；resolve 失败（无 roster/无默认值）时保持现状（工具仍
 // 经 mount 可用，仅不落盘 preset 身份）。
 export async function createSession(ctx, meta, events) {
   const hostVersion = await hostSessionFormatVersion(ctx)
-  // 宿主原生代次（不受显式目标代次覆盖影响）：替换标记拼写与 agents.create 判定都用它
+  // 宿主原生代次（不受显式目标代次覆盖影响）：替换标记拼写与 agent 路径判定都用它
   const nativeVersion = await hostNativeFormatVersion(ctx)
   const hostMeta = prepareHostMeta(meta, hostVersion)
   const hostEvents = prepareHostEvents(events, hostMeta.id, hostVersion, nativeVersion)
   const agents = ctx.get('agents')
   // 显式代次目标（面板「导入到 → DSH（V3/V4 会话格式）」）必须落成指定 generation：
-  // agents.create 只按宿主**原生**代次种会话，所以只有「目标代次 = 原生代次」时才走它
+  // agent 路径只按宿主**原生**代次种会话，所以只有「目标代次 = 原生代次」时才走它
   // （代次不等时只能 sessionPersistence.create 直写，它按 header.version 选文件名）。
-  // 相等时走 agents.create 还有一层必要副作用：它会 enter + announce 会话 → 宿主
+  // 相等时走 agent 路径还有一层必要副作用：它会 enter + announce 会话 → 宿主
   // api-session-controller 转发 api-session/added → 客户端会话列表即时出现新会话；
   // sessionPersistence.create 只落盘、不进内存会话表，导入后必须刷新页面才看得到。
   const override = formatVersionOverrides.get(ctx)
-  const useAgents = agents && typeof agents.create === 'function'
-    && (override === undefined || override === nativeVersion)
+  const sameGeneration = override === undefined || override === nativeVersion
+  const useAgents = agents && (typeof agents.createFromData === 'function' || typeof agents.create === 'function')
+    && sameGeneration
   if (useAgents) {
     let presetId
     try {
@@ -369,16 +423,38 @@ export async function createSession(ctx, meta, events) {
     } catch {
       // 无默认 preset / roster 未配置：不落盘 preset 身份，其余照旧
     }
-    try {
+    const creationMeta = { ...hostMeta, ...(presetId ? { agentPreset: presetId } : {}) }
+    const agentOptions = await resolveAgentOptions(ctx)
+    const setup = (agentCtx) => {
+      const ap2 = ctx.get('agentPresets')
+      return ap2 && typeof ap2.mount === 'function' ? ap2.mount(agentCtx, presetId).then(() => {}) : undefined
+    }
+    // 0.4.0：agents.create 只收空会话，带 seed 会抛 AGENT_INVALID_OPTIONS。先经
+    // sessionData.create(id, meta, { seed }) 建可写数据，再把所有权交给 createFromData。
+    if (typeof agents.createFromData === 'function') {
+      const sessionData = ctx.get('sessionData')
+      if (sessionData && typeof sessionData.create === 'function') {
+        let data
+        try {
+          data = await sessionData.create(creationMeta.id, creationMeta, { seed: hostEvents })
+        } catch (err) {
+          if (isSessionTakenError(err)) throw err
+          console.error('sessionData.create 失败，回退旧写入面: ' + String((err && err.message) || err))
+        }
+        if (data) {
+          // createFromData 调用即转移所有权（失败也由它关闭 data），此后不再关闭或回退重写。
+          await agents.createFromData(data, { agentOptions, setup })
+          return
+        }
+      }
+    }
+    if (typeof agents.create === 'function') try {
       await agents.create({
         sessionId: hostMeta.id,
-        meta: { ...hostMeta, ...(presetId ? { agentPreset: presetId } : {}) },
+        meta: creationMeta,
         seed: hostEvents,
-        agentOptions: await resolveAgentOptions(ctx),
-        setup: (agentCtx) => {
-          const ap2 = ctx.get('agentPresets')
-          return ap2 && typeof ap2.mount === 'function' ? ap2.mount(agentCtx, presetId).then(() => {}) : undefined
-        },
+        agentOptions,
+        setup,
       })
       return
     } catch (err) {
@@ -443,15 +519,15 @@ export function persistedHeaderOf(entry) {
   return entry.header && typeof entry.header === 'object' ? entry.header : entry
 }
 
-/** 列出宿主里的会话 header（list 不可用 / 读盘失败 → 空数组）。 */
-export async function listPersistedHeaders(ctx) {
+/** 列出宿主里的会话 header。需要区分空库和读取失败时，传入 null 作为 fallback。 */
+export async function listPersistedHeaders(ctx, fallback = []) {
   const sp = ctx.get('sessionPersistence')
-  if (!sp || typeof sp.list !== 'function') return []
+  if (!sp || typeof sp.list !== 'function') return fallback
   try {
     const entries = await sp.list()
-    return (Array.isArray(entries) ? entries : []).map(persistedHeaderOf).filter(Boolean)
+    return Array.isArray(entries) ? entries.map(persistedHeaderOf).filter(Boolean) : fallback
   } catch {
-    return []
+    return fallback
   }
 }
 

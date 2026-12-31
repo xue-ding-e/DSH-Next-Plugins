@@ -17,19 +17,21 @@ database → one session; a directory → batch. Root shapes:
 | format | path shape |
 | --- | --- |
 | `claude` | Claude Code JSONL (~/.claude/projects) |
-| `codex` | Codex / ChatGPT CLI rollout JSONL (~/.codex) |
+| `codex` | Codex / ChatGPT CLI rollout JSONL or compressed rollout (.jsonl / .jsonl.zst, ~/.codex or $CODEX_HOME) |
 | `chatgpt` | ChatGPT web export conversations.json (one file, all sessions) |
 | `cursor` | Cursor agent transcript JSONL (~/.cursor/projects) |
 | `gemini` | Gemini CLI session JSON (~/.gemini/history) |
 | `antigravity` | Antigravity session transcript (~/.gemini/antigravity / antigravity-cli) |
 | `reasonix` | Reasonix session JSONL (~/.reasonix/sessions) |
 | `opencode` | opencode db opencode.db — V1 or V2 schema (~/.local/share/opencode) |
+| `opencowork` | openCoWork data.db (~/.open-cowork) or NextCoWork nextcowork.db (~/.next-cowork/data) |
 | `mimocode` | mimocode db mimocode.db (~/.local/share/mimocode) |
 | `kilocode` | Kilo Code db kilo.db (~/.local/share/kilo) |
 | `teleagent` | TeleAgent db teleagent.db (TeleAgent/users/<account>) |
 | `zcode` | z.ai zcode db.sqlite (~/.zcode/cli/db) or zcode://<sessionId> |
 | `grokbuild` | Grok Build session directory (summary.json + chat_history.jsonl) |
 | `openclaw` | OpenClaw session JSONL (~/.openclaw/agents) |
+| `jcode` | jcode session JSON (~/.jcode/sessions) |
 | `hermes` | Hermes db state.db (~/.hermes) |
 | `pi` | Pi session JSONL (~/.pi/agent/sessions) |
 | `omp` | oh-my-pi session JSONL (~/.omp/agent/sessions) |
@@ -39,6 +41,7 @@ database → one session; a directory → batch. Root shapes:
 | `codebuddy` | CodeBuddy Code CLI session JSONL (~/.codebuddy/projects) |
 | `qwen` | Qwen Work CN (千问办公) session JSONL (~/.qwenworkcn/projects) |
 | `trae` | Trae Work state.vscdb (Trae/User/workspaceStorage or globalStorage) |
+| `trae-cn` | Trae CN encrypted database.db (SQLCipher v4, `%APPDATA%/Trae CN/ModularData/ai-agent` or the TRAE SOLO CN twin; key via [trae-chat-exporter](https://github.com/0xnolanyu/trae-chat-exporter)) |
 | `doubao` | Doubao Desktop chat IndexedDB (<User Data>/<profile>/IndexedDB/chrome_doubao-chat_0.indexeddb.leveldb) |
 | `vibe` | Mistral Vibe CLI session directory (~/.vibe/logs/session) |
 | `codearts` | CodeArts Desktop session directory (~/.codearts/kernel/sessions) |
@@ -51,16 +54,24 @@ database → one session; a directory → batch. Root shapes:
 | `crush` | Crush session db crush.db (<project>/.crush) |
 | `dsh` | DSH V0-V3 session logs session[.vN].jsonl[.zstd] ($DSH_HOME/sessions) |
 | `dsh4` | DSH V4+ session logs session.v4.jsonl[.zstd] ($DSH_HOME/sessions) |
+| `cherrystudio` | Cherry Studio Claude-format JSONL (<app data>/CherryStudio/Data/Agents/.claude/projects) |
 | `local-jsonl` | Any local session file/dir — .jsonl/.jsonl.zstd/.json/.dshbundle.json; three-level auto-detect, parseFormat forces a parser |
 
 `local-jsonl` is not a source of its own: it is the fallback entry for a file no source claimed.
-It auto-detects `dsh` / `claude` / `codex` / `cursor` / `reasonix` / `pi` / `openclaw` / `hermes`
-/ `qoder` / `vibe` / `codearts` / `codebuddy` / `copilot-vscode` / `copilot-cli` / `generic` (content marker > path hint >
+It auto-detects `dsh` / `claude` / `codex` / `cursor` / `reasonix` / `pi` / `openclaw` / `jcode` / `hermes`
+/ `qoder` / `vibe` / `codearts` / `codebuddy` / `cherrystudio` / `copilot-vscode` / `copilot-cli` / `generic` (content marker > path hint >
 parser trial) and `parseFormat` forces one parser when detection is wrong.
 
 `doubao` reads the Chromium IndexedDB store of Doubao Desktop. Its conversation list is server-side,
 so the local store only holds bodies for conversations the client has recently opened — sessions
 without a locally cached body are not listed and cannot be imported (nothing is fabricated).
+
+`opencowork` accepts either database file directly, or the `.open-cowork` / `.next-cowork` root (including
+NextCoWork's `data/` subdirectory). It selects the legacy `content/sort_order` or next `parts/ordinal`
+reader by schema, not by application version. Text, thinking, tool calls and results, titles, cwd and
+source timestamps are preserved; NextCoWork `parent_session_id` sessions are excluded. Unknown or
+malformed blocks count as `unknownEvents`, unpaired tool results as `orphanResults`. Image references
+that need sidecar attachment files and native compaction checkpoints are outside the initial scope.
 
 `cursor` uses the conversation id to look up an existing directory in Cursor's local
 `User/globalStorage/state.vscdb` workspace registry, with `workspaceStorage/<id>/workspace.json`
@@ -100,12 +111,23 @@ Every parameter is declared in the tool schema; this is what each one does.
 
 - `compacted` (claude, legacy alias) — importing the compaction summary is the default behavior now (native compaction checkpoints); the alias only exists for older callers.
 - `branch` (chatgpt) — `main` (default) imports the main thread only; `all` writes one session per branch path.
-- `sessionIds` (multi-session sources: chatgpt / opencode / mimocode / kilocode / teleagent / zcode / trae / doubao / goose / zed / crush) — import only these source session ids.
+- `sessionIds` (multi-session sources: chatgpt / opencode / opencowork / mimocode / kilocode / teleagent / zcode / trae / trae-cn / doubao / goose / zed / crush) — import only these source session ids.
 - `fullHistory` (compaction-aware sources) — `true` imports the full history without native compaction checkpoints; default `false` respects compaction, so the model sees the summary checkpoint plus what follows.
 - `includeToolUseResult` (claude) — also import the structured `toolUseResult` sidecar (edit diffs via `structuredPatch` / `bashEditDiff`, questions/answers, exit codes and other scalar metadata) as text appended to each tool result. Default `false`; it grows large transcripts noticeably, and the flag is part of the argument fingerprint (changing it requires `force`).
 - `lineage` (hermes) — `tail` imports only lineage leaf sessions.
 - `lineageMode` (reasonix) — `canonical` (default) collapses proven recovery ancestors; `physical` writes one session per JSONL.
 - `parseFormat` (local-jsonl) — force a parser instead of auto-detecting; `generic` reads an interchange v1 document.
+
+## Trae CN
+
+`trae-cn` reads a Trae CN or TRAE SOLO CN `ModularData/ai-agent/database.db`.
+Keep the adjacent `database.db-wal` with the database so the import can include committed
+changes that have yet to be checkpointed.
+
+For an encrypted database, provide the SQLCipher key through a `trae-keys.json` or `keys.json`
+file next to the database, in `~/.config/trae-chat-exporter/`, or via `TRAE_CN_ENC_KEY` in the
+plugin host environment, in that order. `TRAE_CN_HMAC_KEY` is optional. A missing key is
+reported as `TRAE_CN_NO_KEY`.
 
 ## Re-import rules
 
@@ -115,8 +137,19 @@ Importing the same source twice is idempotent by design:
 - **Source grew, DSH session untouched** → the new turns are appended to the existing session.
 - **Source grew, DSH session already chatted in** → a new copy is minted instead; the old session is recorded in `record.copies` and never appended to. Your own conversation is never rewritten.
 - **`force: true`** → always a fresh copy.
+- **Legacy session written by an older plugin version** (missing protected system head, or title references that were not remapped — the host refuses to reopen such logs) → a plain re-import repairs it automatically. The stored log is checked once: a pure mirror (nobody chatted in it) is rebuilt under the same id (`status: "replaced"`, `repaired: "legacy-shape"`); anything else gets a clean copy while the old session is kept in `record.copies`. A log that cannot be read back is never destroyed — it always gets the copy treatment. Healthy legacy logs receive a shape stamp, so later re-imports skip as usual.
 
-Session logs are append-only: imports only `create` + `append`, never rewrite history.
+Session logs are append-only: imports only `create` + `append`, never rewrite history in place.
+The legacy repair above rebuilds from the source transcript (the same action as the panel's
+"refresh imported"); it never touches a session you have continued in DSH.
+
+## Codex compressed rollouts
+
+Codex 0.167+ archives finished sessions as `rollout-*.jsonl.zst`; only the few in-progress
+sessions stay plain `.jsonl`. The `codex` source discovers and imports both forms, decompressing
+`.zst` before conversion. When a page exists in both forms discovery keeps the newer file, and a
+rollout that later switches form keeps its existing import record — re-importing it reports
+`already-imported` instead of creating a duplicate session.
 
 ## Copilot VS Code
 
@@ -145,6 +178,18 @@ unpaired tool events are counted (`metaMessages`, `unknownEvents`,
 `droppedAttachments`, `unannouncedToolCalls`, `orphanResults`), while unreadable
 lines and suspected secrets are reported (`skippedLines`, `secrets`) — none of
 them fails the whole session.
+
+## Cherry Studio
+
+`cherrystudio` reads Claude-format JSONL transcripts stored under Cherry Studio's
+app data (`.claude/projects/<workspace>/<sessionId>.jsonl`). Both streaming
+snapshot forms are handled per request group (`requestId`, falling back to
+`message.id`): incremental prefix snapshots keep the fullest snapshot, while
+block-sharded replies (`apiBlockIndex` or distinct single-block shards for
+thinking, text, and parallel tool calls) are bucketed per block, deduplicated
+within each bucket, and merged back in block order so no prose or tool calls are
+lost. Discarded duplicate snapshots are reported in `collapsedSnapshots` and
+`collapsedChars`.
 
 ## Related
 

@@ -23,6 +23,16 @@ const REPAIR_HINTS = {
   // issue #66：环境变更声明曾写在首个 step/start 之前，宿主 v2→v3 迁移 fail-closed
   // 拒载这类旧格式工件（读路径也随之读不到）。写入侧已修，存量会话只能重导。
   'surface-before-first-step': 'surface 事件早于首个 step/start：旧版本导入的日志需要格式迁移时会被宿主拒载；用 force:true 重导（或面板「刷新已导入」）按新注入位重写',
+  // D9：surface 首事件必须是空 system/message（protected head）。缺了它，宿主续聊写系统
+  // 提示词时 v3→v4 迁移拒载整份日志。日志 append-only，存量靠重导重建（D26 起旧记录
+  // 普通重导即自动修复；已盖章的记录仍异常时才需要 force）。
+  'system-head-missing': 'surface 首事件不是 system/message（protected head）：宿主续聊写系统提示词时迁移会拒载整份日志；重新导入会自动修复存量旧形状，仍异常时用 force:true 重导',
+  // session/title 的 messageSeqs 未随事件重排重映射：指向无关/更晚的事件，重启读取时报
+  // "title messageSeqs must name an earlier event"。
+  'title-message-seqs': 'session/title 的 messageSeqs 未指向更早的人类 user/message：宿主读取与 v3→v4 迁移会被拒载；重新导入会自动修复存量旧形状，仍异常时用 force:true 重导',
+  // 日志读不回（宿主读取路径自带关系校验，旧形状损坏 / 持久化损坏都会拒载）：
+  // 此前这里静默按空日志报 ok:true，诊断面失明——现在大声报出并给出重导修复路径。
+  'stored-log-unreadable': '会话日志读不回：宿主读取校验拒载（旧版导入的缺 head / 标题引用错位形状，或持久化损坏）；重新导入会按源重建（旧记录自动修复），仍失败时用 force:true 重导',
   'source-event-seqs-not-call': 'sourceEventSeqs 指向非 tool/call：正常导入不会产生；建议 force:true 重导',
   'turn-unbalanced': 'turn/start 与 turn/end 不配对：中断会话的半开尾轮属正常形态，闭合后才能续聊',
   'step-unbalanced': 'step/start 与 step/end 不配对：中断会话的半开尾步属正常形态',
@@ -45,7 +55,17 @@ const REPAIR_HINTS = {
   // 拒载整份日志。写入侧已改成把 step content 里的结果块派生进 toolResults；存量日志
   // append-only，只能重导。
   'retired-tool-result-wrapper': '解释性 content 里残留 tool-result 包装（V4 退休语法）：宿主 v4 codec 见即拒载整份日志；用 force:true 重导，结果会改以 tool/result 事件落盘',
+  // 块序形状（事件级配对全对，投影期才炸）：宿主投影成 provider 消息时按块序摊平，正文会
+  // 夹在 tool_use 与 tool_result 之间，续聊首条消息被接口 400 拒收。日志 append-only，存量
+  // 只能重导；源未变时普通重导会被幂等闸跳过，必须显式 force。写入侧把正文排在 tool-call
+  // 之前，重导即可改写块序。
+  'text-after-tool-call': 'assistant/message 在 tool-call 之后还有 text/reasoning 块：宿主投影成 provider 消息后 tool_use 与 tool_result 不再相邻，在该会话发第一条新消息就会被接口以 400 INVALID_REQUEST 拒收；日志 append-only，用 force:true 重导（写入侧把正文排在 tool-call 之前）',
 }
+
+// assistant/message 的内容块数组；缺 message / content 非数组一律视作没有块（畸形形状由
+// validateSessionEvents 的事件级检查点名，这里不重复报）。
+const messageContent = (ev) =>
+  ev.data && ev.data.message && Array.isArray(ev.data.message.content) ? ev.data.message.content : []
 
 export async function verifySession(ctx, args) {
   const sp = ctx.get('sessionPersistence')
@@ -56,6 +76,20 @@ export async function verifySession(ctx, args) {
   const header = headers.find((h) => h.id === args.sessionId)
   if (!header) throw new Error('会话不存在: ' + args.sessionId)
   const events = await readSessionEvents(ctx, args.sessionId, 0)
+  if (events === null) {
+    // 读不回 ≠ 健康：宿主读取路径对损坏日志 fail-closed（旧形状 / 持久化损坏），
+    // 静默按空日志报 ok:true 会让诊断面失明。大声报出并给修复路径（失败要大声）。
+    return {
+      mode: 'single',
+      sessionId: args.sessionId,
+      ok: false,
+      eventCount: 0,
+      turns: 0,
+      problems: [{ kind: 'stored-log-unreadable', seq: null, message: '会话日志读不回（宿主读取校验拒载或持久化损坏），无法校验事件结构' }],
+      repairHints: [{ kind: 'stored-log-unreadable', hint: REPAIR_HINTS['stored-log-unreadable'] }],
+      ...(header.title ? { title: header.title } : {}),
+    }
+  }
   const list = Array.isArray(events) ? events : []
   const problems = []
 
@@ -89,8 +123,7 @@ export async function verifySession(ctx, args) {
   const advertised = new Set()
   for (const ev of list) {
     if (!ev || ev.type !== 'assistant/message') continue
-    const content = ev.data && ev.data.message && Array.isArray(ev.data.message.content) ? ev.data.message.content : []
-    for (const block of content) {
+    for (const block of messageContent(ev)) {
       if (block && block.type === 'tool-call' && typeof block.id === 'string') advertised.add(block.id)
     }
   }
@@ -153,7 +186,7 @@ export async function verifySession(ctx, args) {
   const flattenedSeqs = []
   for (const ev of list) {
     if (!ev || ev.type !== 'assistant/message') continue
-    const content = ev.data && ev.data.message && Array.isArray(ev.data.message.content) ? ev.data.message.content : []
+    const content = messageContent(ev)
     if (content.some((b) => b && b.type === 'text' && typeof b.text === 'string' && hasExternalAgentEnvelope(b.text))) {
       flattenedSeqs.push(ev.seq)
     }
@@ -163,6 +196,29 @@ export async function verifySession(ctx, args) {
       kind: 'flattened-tool-envelope',
       seq: typeof flattenedSeqs[0] === 'number' ? flattenedSeqs[0] : null,
       message: flattenedSeqs.length + ' 条 assistant/message 的正文里残留展平工具信封（工具调用未还原，首个 seq ' + String(flattenedSeqs[0]) + '）',
+    })
+  }
+
+  // 块序形状：assistant/message 的内容块里，首个 tool-call 之后还跟着 text / reasoning。
+  // 事件级配对（call↔result、step 坐标）全部成立，浏览历史也看不出问题；宿主导出成
+  // provider 消息时按块序摊平，正文会夹在 tool_use 与 tool_result 之间，续聊首条消息即被
+  // 接口 400 INVALID_REQUEST 拒收。写入侧已把 tool-call 收在正文之后，存量日志
+  // append-only，只能 force:true 重导。
+  const textAfterToolCallSeqs = []
+  for (const ev of list) {
+    if (!ev || ev.type !== 'assistant/message') continue
+    const content = messageContent(ev)
+    const firstToolCall = content.findIndex((b) => b && b.type === 'tool-call')
+    if (firstToolCall < 0) continue
+    if (content.slice(firstToolCall + 1).some((b) => b && (b.type === 'text' || b.type === 'reasoning'))) {
+      textAfterToolCallSeqs.push(ev.seq)
+    }
+  }
+  if (textAfterToolCallSeqs.length > 0) {
+    problems.push({
+      kind: 'text-after-tool-call',
+      seq: typeof textAfterToolCallSeqs[0] === 'number' ? textAfterToolCallSeqs[0] : null,
+      message: textAfterToolCallSeqs.length + ' 条 assistant/message 在 tool-call 之后还有 text/reasoning 块（宿主投影后 tool_use 与 tool_result 不相邻，续聊首条消息会被 400 拒收；首个 seq ' + String(textAfterToolCallSeqs[0]) + '）',
     })
   }
 

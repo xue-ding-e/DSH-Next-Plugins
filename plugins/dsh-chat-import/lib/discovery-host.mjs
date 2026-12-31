@@ -16,7 +16,9 @@ import { createInterface } from 'node:readline'
 import { TextDecoder } from 'node:util'
 import { setImmediate as nextMacrotask } from 'node:timers/promises'
 import { discoverSessions } from './discovery.mjs'
+import { isZstdName, decodeZstdTextSync, readZstdPrefix } from './zstd.mjs'
 import { readOpencodeDbSummaries } from './sources/opencode.mjs'
+import { readOpencoworkSessions } from './sources/opencowork.mjs'
 import { readMimocodeDbSummaries } from './sources/mimocode.mjs'
 import { readKilocodeDbSummaries } from './sources/kilocode.mjs'
 import { readZcodeDbSummaries } from './sources/zcode.mjs'
@@ -27,6 +29,7 @@ import { readGooseSessions } from './sources/goose.mjs'
 import { readZedThreads } from './sources/zed.mjs'
 import { readCrushSessions } from './sources/crush.mjs'
 import { readTraeDbSummaries } from './sources/trae.mjs'
+import { readTraeCnDbSummaries } from './sources/trae-cn.mjs'
 import { readDoubaoSessionSummaries } from './sources/doubao.mjs'
 import { loadImports, archivedSessionIds, listPersistedHeaders, persistedIdSet } from './imports.mjs'
 import { makeSessionHintProvider } from './session-hints.mjs'
@@ -40,6 +43,7 @@ import { resolveCursorSlugPath, knownWorkspacePaths } from './cwd-map.mjs'
 const DB_SUMMARY_READERS = {
   // opencode 与 teleagent 无发现期过滤（teleagent 是 opencode 派生、schema 同构）
   opencode: (dbPath) => readOpencodeDbSummaries(dbPath).map(pickSummary),
+  opencowork: (dbPath) => mapRows(readOpencoworkSessions(dbPath), pickSummary),
   teleagent: (dbPath) => readOpencodeDbSummaries(dbPath).map(pickSummary),
   // mimocode：摘要路径按标题前缀剔除后台任务会话（agent 双信号需读消息，摘要不读，
   // 见 mimocode.mjs；导入路径仍走 isMimocodeBackgroundSession 全量精确剔除）
@@ -82,6 +86,11 @@ const DB_SUMMARY_READERS = {
     id: s.id, title: s.title, directory: s.directory,
     createdAt: s.createdAt, lastActiveAt: s.lastActiveAt,
   })),
+  // trae-cn 的库是 SQLCipher v4 加密（解密落临时文件），读取天然异步——readSessions
+  // 是 async，返回 Promise 会被调用方正确 await。错误（无 key 的 TRAE_CN_NO_KEY、
+  // 解密失败 TRAE_CN_BAD_KEY）向上抛给 discover 循环记 warning，不吞、不落空书签：
+  // 无 key 时一旦用户补上 trae-keys.json，下次扫描（库指纹未变）也能重新读到。
+  'trae-cn': (dbPath) => readTraeCnDbSummaries(dbPath),
   // doubao：库是 Chromium IndexedDB 的 LevelDB 目录。摘要与导入口径必须一致（只列本地确实
   // 有正文的会话）——另写一个「只读会话列表」的廉价路径会把没有正文的会话也列出来，
   // 面板上点进去才发现导不了。读不到目录 / 不是这个库 → null。
@@ -125,6 +134,13 @@ function decodeUtf8Window(bytes, startsMidFile) {
 export function makeDiscoveryHost(ctx) {
   const fs = ctx.fs
   const resolve = (p) => fs.resolve(p)
+  // 压缩文件的解压走 node:fs 直读：宿主 fs.readText 把 zstd 字节当 UTF-8 解，读不出文本。
+  // 与 readBytes 的无 readBytes 回退同口径（processPath 优先）。
+  const nodePath = async (p) => {
+    const target = await resolve(p)
+    const display = target && (target.displayPath || target.path) || target
+    return typeof fs.processPath === 'function' ? fs.processPath(target) : display
+  }
   return {
     async stat(path) {
       try {
@@ -140,6 +156,8 @@ export function makeDiscoveryHost(ctx) {
         // 防御漏参：maxBytes 必须有限，否则 out.length>=maxBytes 恒 false、slice(0,undefined)
         // 返回全文 → 无界整读。
         const cap = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : 256 * 1024
+        // 压缩 rollout（Codex .jsonl.zst）：只解到够用就停，大文件不必整份解压。
+        if (isZstdName(path)) return await readZstdPrefix(await nodePath(path), cap)
         const target = await resolve(path)
         if (typeof fs.streamText === 'function') {
           // 有界读头：取到 maxBytes 即停（for-await break 自动 close 迭代器）
@@ -159,6 +177,9 @@ export function makeDiscoveryHost(ctx) {
     },
     async readTail(path, maxBytes) {
       try {
+        // 压缩 rollout 没有廉价的尾读：zstd 的尾部窗口要整份解压才能拿到。发现层对这类
+        // 文件使用 mtime / 头部时间兜底，不把「读不到尾」当成失败。
+        if (isZstdName(path)) return null
         const cap = Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : 64 * 1024
         const target = await resolve(path)
         if (typeof fs.readByteRange === 'function') {
@@ -223,6 +244,8 @@ export function makeDiscoveryHost(ctx) {
     },
     async readText(path) {
       try {
+        // 压缩 rollout 先解压再交给扫描器（标题索引等 .jsonl 明文路径不受影响）。
+        if (isZstdName(path)) return decodeZstdTextSync(await readFile(await nodePath(path)))
         return await fs.readText(await resolve(path))
       } catch {
         // 缺失/非文本：null，发现层跳过该文件

@@ -75,7 +75,7 @@
 ## D8. 会话格式 V3/V4 双形状：读侧形状无关，写侧按宿主版本分流（2026-09 定）
 
 - **背景**：DSH 会话格式 V4 把工具结果从「在 `role: 'user'` 里包一个 `tool-result` 块」提升为顶层的 `role: 'tool'` 消息。实测下来，两个方向都会被拒：V4 形状写进已经装好的 V3 宿主，核心 Session 要求存在且仅存在一个与 `source.callId` 匹配的 `tool-result` 包装；V3 形状写进 V4 的原生准入，报「requires a tool-role message」；而在 `user/message` 里再带 `tool-result` 包装，本身已经是 V4 的退休语法。两种形状互斥，插件不可能只发一种。
-- **决定**：读侧不看形状。`toolResultOf(ev)` 是读取工具结果的唯一入口，反向导出、校验、Markdown 渲染都走它，不关心事件来自哪个版本。写侧只在一个边界分流：`prepareHostEvents(events, sessionId, version, hostVersion)` 依次过 `shapeToolResults`、`shapeMessageSources`、`shapeReplaceOps`。目标代次 `version` 由宿主 `sessionPersistence` 的能力位（`formatVersion` / `currentVersion`）探测；探不到就取已持久化 header 的最大版本，再兜底为 3。`hostVersion` 是宿主的**原生**代次（`hostNativeFormatVersion`），只用于两处与文件代次无关的 V4 改名（source 生产者 kind、替换标记拼写），省略时回退到 `version`，方便纯函数测试。双向幂等：已经是目标形状的事件原样通过。
+- **决定**：读侧不看形状。`toolResultOf(ev)` 是读取工具结果的唯一入口，反向导出、校验、Markdown 渲染都走它，不关心事件来自哪个版本。写侧只在一个边界分流：`prepareHostEvents(events, sessionId, version, hostVersion)` 依次过 `shapeToolResults`、`shapeMessageSources`、`shapeReplaceOps`。宿主原生代次优先取 `sessionPersistence` 的显式版本（`formatVersion` / `currentVersion`），其次取 `sessions.prepare()` 构造的分离会话 header。这个会话不注册、不落盘，空库也能读到原生代次。缺少这两个信号时取已持久化 header 的最大版本，再兜底为 3。**2026-12 补：DSH 0.4.0 的 `sessions.prepare` 改收 SessionData，这个 id 探针会抛错被跳过；有 `sessionData` 服务且空库无 header 可读的宿主兜底为 4，旧世代仍兜底 3（见 D28）。**新导入默认采用原生代次。续写或显式选择目标代次时，事件按目标形状写入，替换标记的字段名还需匹配宿主的原生代次。已经是目标形状的事件原样通过。
 - **代价**：两种形状都要有测试覆盖（`test/format-version.test.mjs` 锁住双向转换、幂等和畸形输入直通）。写 V4 时，V4 的其他变更也得跟上：
   - `source.kind='plugin'` 被 V4 退役了（迁移器会改写为 `plugin:<name>`，读路径直接拒绝 `plugin`）。导入自产的上下文注入与 system head 因此由 `shapeMessageSources` 同步改写，并且逐条照抄宿主 `dsh-session-format-v3-to-v4` 的 `producerKind()`（`RENAMED_PRODUCERS`、同名生产者表，加上 system 角色的特例）。
   - 压缩检查点的生产者 kind 是 `compact-checkpoint`。宿主 `isCompactCheckpointSource` 只认这个值，压缩 invariant、会话引用投影、trajectory 折叠也都吃它；只发 `plugin:compact` 的话，检查点在宿主眼里会退化成一条普通的 user 消息。
@@ -86,8 +86,8 @@
 ## D9. 导入会话自带空 system head：surface 首事件必须是 system/message（2026-09 定）
 
 - **背景**：宿主 v3→v4 的迁移器把 surface 上的第一个 `system/message` 记为 protected head，此后每一步写系统提示词都以它为替换锚点。如果 surface 里已经有别的 surface 事件、而 head 还没建立，迁移器会 fail-closed 拒载整份日志（`system/message requires a protected first surface head`）。导入会话此前从 `user/message` 开始，宿主续聊、要写自己的系统提示词时就撞上这条规则；由它 seed 出来的续聊会话同样打不开。原生会话不受影响，因为它创建时就写了 head。
-- **决定**：`synthesizeSession` 在首个 `step/start` 之后、任何其他 surface 事件之前写一条 `system/message`，带 `surfaceOp: 'append'`、`content: []`、`source.plugin = 'chat-import'`。位置和内容都对齐宿主自己的 v2→v3 迁移器——它同样在第一个 step/start 处插一条空 head。空内容只占住 surface 的第 0 个节点，真正的系统提示词由宿主在下一步替换或归一化，导入这边不虚构提示词。
-- **代价**：导入会话多出一条事件（`storedEvents` 基线因此加 1）。首轮没有 step 时，补一个只装 head 的空 step。`SESSION_EVENT_TYPES` 和 surface 集合要加入 `system/message` 与 `developer/message`。`verify_session` 新增 `system-head-missing` 来点名存量旧形状——head 必须是 surface 的首事件，旧日志只能 force 重导，没法原地补写。
+- **决定**：`synthesizeSession` 在首个 `step/start` 之后、任何其他 surface 事件之前写一条 `system/message`，带 `surfaceOp: 'append'`、`content: []`、`source.plugin = 'chat-import'`。位置和内容都对齐宿主自己的 v2→v3 迁移器——它同样在第一个 step/start 处插一条空 head。空内容只占住 surface 的第 0 个节点，真正的系统提示词由宿主在下一步替换或归一化，导入这边不虚构提示词。DSH 源通过 `convert/dsh.mjs` 直接透传事件，不经过 `synthesizeSession`，同样在首个 `step/start` 处补一条空 head——源日志自带的 `system/message` 属运行时头状态，照旧丢弃；同一套 seq 重排里，`session/title.messageSeqs` 也必须和 `sourceEventSeqs` 一样重映射，否则宿主 v3→v4 迁移会以 `title messageSeqs must name an earlier event` 拒载。坐标重映射之后还有一道语义过滤：只保留映射后仍为人类 `user/message`（`source.kind === 'user'`）的引用——只换坐标会把已损坏源日志里指向 `session-reference` 一类注入的坏目标忠实继承下去（宿主报 `must cite distinct earlier human user/message events`），重导导入会话时还会隔代传染；非 user 标题的引用被滤空时丢弃该条标题，标题文本仍由转换结果的 `title` 与末尾 pin 保留。
+- **代价**：导入会话多出一条事件（`storedEvents` 基线因此加 1）。首轮没有 step 时，补一个只装 head 的空 step。`SESSION_EVENT_TYPES` 和 surface 集合要加入 `system/message` 与 `developer/message`。`verify_session` 新增 `system-head-missing`（surface 首事件不是 head）与 `title-message-seqs`（标题引用不再指向更早的人类 user/message）来点名存量旧形状——head 必须是 surface 的首事件，旧日志只能 force 重导，没法原地补写。
 - **重审条件**：宿主迁移器改成「缺 head 时自己插入」（v2→v3 就是这种语义）时，这段插桩可以退化为可选。
 
 
@@ -161,6 +161,8 @@
   
   读不到日志长度（后端不可用）时，既不追加也不复制，跳过并报 `appendedSkipped`。`force: true` 或显式改 `sessionId` 仍旧恒另铸副本（`reason: 'forced'` / `'session-id-changed'`）。
 
+  「源未变就跳过」的唯一例外是 D26 的存量形状闸：缺形状戳的旧记录在跳过生效前对目标日志做一次性校验，损坏则放行修复（修复动作仍按本条的基线守卫分流）。
+
   **另铸副本时，旧会话进 `record.copies`**。撤回、清理、体检、`/attach-workspaces` 和面板历史都经 `lib/imports.mjs` 的 `registryEntries` 统一展开——此前有 8 处各自展开 registry，加 copies 必漏改，所以一并收口。删除单条副本只摘这一条；删除主记录时把最新副本提升为主记录，会话还在，账也还在。
 - **代价**：
   - registry 记录多了两个字段（`storedEvents` / `copies`），每次 create 多一次日志读回（append 路径不需要）。
@@ -231,6 +233,8 @@
   5. 附带修掉两处静默。`restore_bundle` 原先自己算 `groupedTo`（声称「回退归组到 bundle 目录」），现在改为照抄真实落点。空工作区清理原先调 `ws.remove()` / `wr.remove()`，而现在的宿主只有 `workspaceRegistry.delete(id)`，等于根本没清理；改为 `delete(id)`，并扩展到旧实现误建的源目录工作区。面板「导入历史」加了「清理空工作区」按钮，只删成员为 0 的工作区登记，目录与会话日志保留。
 - **代价**：会话 header 的 cwd 可能不再是源 cwd（源 cwd 不可用时，会改写成落点工作区）。这样做是为了「导入的会话一定能被看到」：工具会在落点目录里执行，而不是一个本机根本不存在的源路径。`workspaceMode` 的三个取值因此有了实质差别——此前 `auto` 与 `per-project` 是同义的。
 - **重审条件**：宿主允许一条会话同时属于多个工作区，或者允许在挂接时改写 header 的 cwd（提供 relocate API）时，可以回到「保持源 cwd 加显式分组」的组合。宿主暴露 workspace 事件或 GC 时，空工作区清理可以做成自动的，而不是一个按钮。
+
+**0.4.0 修订（2026-12）**：宿主 workspace 存储域升到 v3，`Workspace.path` 消失（改为 `defaultEnvironmentId` → `workspaceRegistry.environments.mainDirectory(id)`，唯一读取点在 `lib/workspace-ref.mjs`），`attachSession` 不再比较 cwd。归组前置仍然保留：`header.cwd` 现在承诺的是会话在哪个目录里工作（工具执行目录），且目标工作区仍是创建前选定；失败照实回 `attach-failed`，不能因为宿主放宽校验就回退到「先建后挂」的旧做法。空工作区清理与归档监听也改用环境主目录。
 
 ## D17. 客户端只消费注入服务的例外：官方 UI primitives 的 Toast（2026-09 定）
 
@@ -371,6 +375,8 @@
   - 本机实测：`dsh4` 的无标题条目从 214 条降到 87 条；`dsh-claude-style` 由 63 和 43 两组并回 106 一组。
 - **重审条件**：宿主把标题并入 `sessionPersistence.list()` 的 header（或提供列表级的标题面）时，这一层整体删除。宿主移除或改名 `sessionProjectionCache` 时，退回「大 `.zstd` 没有标题」；届时再评估按头部窗口流式解压——只解前 256KB 压缩字节。本机实测，127 个日志全部能取到会话头，125 个能取到标题，代价约 70ms 一个文件。
 
+**0.4.0 修订（2026-12）**：`ctx.sessionProjectionCache` 的 `cachedSnapshot` / `cachedPredecessorTitle` 已移除；标题提示改读 `ctx.sessionProjections.getProjectionsFromCache(header, ['title'])`，当前代次无块时带 `{ acceptLowerFormatVersion: true }` 重读一次，旧宿主仍退回旧服务的同名读取。导入后的投影预热 `coldSnapshot` 在 0.4.0 也没有替代写入口：走新 `sessionData.create` 的导入由宿主会话创建 / `turn/end` 的必写点自行落缓存；拿不到旧写入口时 `warmProjection` 返回 false，不改判导入、也不伪造投影。
+
 ---
 
 ## D24. 对外暴露 `chatImport` Host Service，批量入口只留一份编排（2026-10 定）
@@ -406,3 +412,72 @@
   - 隐藏与归档共用一张忽略表，语义只靠 `reason` 区分；`/ignores` 的输出要多认一种 reason，文档必须写清「可撤销」与「不可逆」的差别。
   - 删源依赖平台能力：Windows 需要 `powershell.exe`，其余平台只是把文件挪进插件自己的 trash 目录（不删除，所以仍占空间）。
 - **重审条件**：宿主提供带鉴权的面板接口，或提供官方的「移入回收站」服务时，第 2 条可放宽到「用户显式选中的根」，第 4 条改走宿主服务。若将来 UI 真要支持自定义根扫描并允许删源，扫描请求必须携带独立的能力凭据，而不是复用 `path`。
+
+---
+
+## D26. 存量旧形状重导自愈：形状戳 + 一次性校验 + D13 守卫下的修复（2026-11 定）
+
+- **背景**：旧版转换器写出的 DSH 日志有两类致命形状——缺 protected system head（D9）、`session/title.messageSeqs` 未随事件重排重映射。宿主对这两条 fail-closed：迁移拒载，**读取路径也拒载**（当前宿主的持久化读盘自带关系校验，坏日志连 `readSessionEvents` 都读不回）。写入侧修复后，存量日志仍是坏的：日志 append-only，升级插件不会修复已落盘的工件；而 D13 的「源未变就跳过，连读都不读」让「升级后重导一次」这个最自然的修复动作被静默跳过——用户看到的就是「升级了还是打不开」。诊断面同样失明：`verify_session` 读不回日志时按空列表报 `ok:true`。
+- **决定**：
+  1. **记录加形状戳 `shape`**（`STORED_SHAPE_VERSION`，imports registry）。语义是「目标日志的头部形状已验证」：只由两种途径写入——修复后的转换器全新落盘（create / replace / 经校验的 append），或重导时对存量日志的一次性校验确认干净。跳过类分支（already-imported / changedInPlace / sourceShrunk）原样保留旧值；legacy 字符串记录回填只记账、不盖章。
+  2. **短路径闸 `singleShortPathChecked`**（lib/import-state.mjs，全部单会话来源的统一入口）：短路径即将生效且记录缺戳时，读一次**目标会话日志**（不是源）跑两类跨事件检查（`legacyShapeProblems`，与 verify 同口径）。干净 → 补戳写回 registry，照常跳过（一次性开销，此后与有戳记录同口径）；损坏 → 在 known 上挂 `__repair` 放行完整重导，由 decideItem 消费。宿主没有读事件面时无法校验，维持原跳过语义。多会话源不设闸：它们的转换器不经 DSH 日志回灌，产不出这两类形状。
+  3. **修复动作沿用 D13 的基线守卫**：实测日志长度 == `storedEvents` 基线（纯镜像，用户没续聊过）→ 同 id 原地 replace（`status:'replaced'` + `repaired:'legacy-shape'`）；已续聊 / 被截短 / 无基线 / **读不回**（无法检查）→ 一律另铸干净副本（`reimported.reason:'legacy-shape'`），旧会话收进 `copies`，绝不销毁无法检查或用户聊过的日志。读不回是当前宿主上损坏日志的常态表现，所以这条保守分支就是存量修复的主路径。
+  4. **增长分支续写前同样过闸**：缺戳记录先校验再 append——否则坏日志被续写后还盖上「已验证」的戳，修复机会永久丢失。校验与量长度共用同一次读取；有戳记录走既有 `storedEventCount` 口径，不多读。
+  5. **verify_session 大声报读不回**：`stored-log-unreadable`（`ok:false` + 修复提示），不再静默按空日志报健康。
+- **代价**：
+  - 缺戳旧记录的首次重导多一次目标日志整读 + 结构校验（大会话下可感知）；补戳后消失。这是 D13「连读都不读」的唯一例外，且只读目标日志、不读源。
+  - 读不回的坏日志修复后旧会话仍在（打不开的那条），用户可在面板历史里删除；插件不自动删，因为「读不回」不等于「证明损坏」，销毁不可逆。
+  - registry 记录多一个字段；输出 schema 与类型面多 `repaired` 字段与 `legacy-shape` 重导缘由。
+- **重审条件**：宿主提供「日志健康 / 自上次写入后是否被改动」的一等信号时，一次性校验可换成该信号；宿主提供官方 delete 面时，可评估「证明损坏的旧会话自动清理」（仍须用户可见的报告）。
+
+---
+
+## D27. footer 按钮采用共享几何 + 容量契约：形态判定与自身形态无关（2026-11 定）
+
+- **背景**：宿主的 `sidebar.footer.action` 只渲染那条行，**几何由每个注册插件自己负责**（宿主 CSS 注释原文："Each occupant owns its button geometry and hover chrome."）。多个插件同槽时高矮不齐、圆角不一，且各自独立判断「我的文字放得下吗」——谁先收缩谁变图标，无法协商。本插件的配额测量（available/needed 三态 + 必要时给宿主行注入 flex-wrap）是局部最优：同槽行冲突已复发四次，缺的不是更聪明的测量，而是**共同契约**。生态已有规范 v1（几何 + 容量契约，数值全部取自宿主既有 token，以侧栏「设置」按钮为基准），三个同槽插件各自收到同一份提案。
+- **决定**：采用规范 v1，判定层收在 `lib/footer-layout.mjs`（纯函数，构建时内联进 client bundle，测试与浏览器同一份）：
+  1. **两种形态，无中间态**：label（42px 高、9px 内边距、6px gap、12px 圆角、16px 图标、border-inline 3px transparent + background-clip:padding-box）与 icon（36×36、**12px 圆角而非 50%**、18px 图标居中）；两态 margin 恒 `4px 2px`（宿主行无 gap/padding，间距由插件出）。rail 态恒 icon。焦点环两态都有（2px brand-primary、offset -2px，仅键盘焦点）。
+  2. **容量判定的输入与自身形态无关**：`count`（同行占位者数，含本按钮）+ `rowWidth`（行内容宽）。`showLabel = count<=2 && rowWidth >= count*112+(count-1)*4+16`；为假时**每个**占位者都变 icon（全有或全无）。各插件用同一规则同一输入独立求值即收敛，不需要协商，判定不会自我振荡——隐藏宽度镜像（probe）随之删除。
+  3. **不再写宿主 DOM**：删除 flex-wrap 注入。row（整宽自占一行）只保留给**容器形状**——纵排容器或宿主/别人已做成换行的容器；同槽平级按钮之间的空间竞争一律按容量规则收敛。
+  4. **宽度伸缩**：仅 1 个占位者且 label → `flex:1 1 auto` 与设置行同宽；≥2 个占位者且 label → `flex:0 0 auto` 固定内容宽，不吃别人的空间；icon 恒 `0 0 auto`。
+  5. **注册 order 取 20**（规范惯例：会话/数据类 20–39，不留 0 抢第一位）。量法沿用 `measureFooterLane`（以本按钮为锚点上溯，跳过 `display:contents` 槽外壳——那是判定曾四次失效的根因）。
+- **代价**：
+  - 收敛依赖同槽插件采用同一契约；单方采用只保证本插件几何与设置按钮同族、不抢空间、不写宿主 DOM。其余插件未跟进前，行内仍可能高矮不齐——那是契约推广问题，不是测量问题。
+  - 旧配额层（resolveFooterSize / needsFooterWrap / footerLaneAvailable / claimsFooterRow）与宽度镜像删除：对「整宽占用者」不再主动换行，改为固定内容宽 / icon 形态共存；整宽自占一行只在容器本就纵排/换行时出现。
+  - 焦点环用 focus/blur + `matches(':focus-visible')` 近似（内联样式写不了伪类）：环状态在 focus→blur 之间冻结，不随输入方式动态更新，属规范允许的近似。
+- **重审条件**：宿主落地规范对上游的建议（`.footerActions` 补 gap/padding、owner props 扩展为 `{wide, count, showLabel}`、官方 FooterAction 组件）时，删除测量与自带 margin，几何与折叠交还宿主。
+
+---
+
+## D28. 兼容 DSH 0.4.0：按能力探测两代宿主接口（2026-12 定）
+
+**背景**：DSH 0.4.0-alpha.1 的 plugin 兼容检查读 `engines.dsh`（否则逐个匹配 `@deepseek-ai/dsh*` peer），旧声明把 `dsh-tools` 卡在 `<0.3.0`，bundle 直接被 `incompatible-version` 拒绝。跨过 0.2.x 的契约变化也不止声明：0.4.0 的 `agents.create` 只收空会话（带 seed 抛 `AGENT_INVALID_OPTIONS`），会话数据改经 `ctx.sessionData`；`SessionPersistence` 移除了服务级 `append`；workspace 存储 v3 移除了 `Workspace.path`；`sessionProjectionCache` 的旧读取门面没了；`agent/session-start` 事件也没了。
+
+**决定**：
+1. **版本门**：`engines.dsh` 声明 `>=0.1.5-rc.1 <0.5.0`，统一由它决定（DSH 用 `includePrerelease` 匹配）；`dsh-tools` peer 的上限同步放宽到 `<0.5.0`，避免安装器层面的旧上限。
+2. **新建会话**：0.4.0 先 `ctx.sessionData.create(id, meta, { seed })` 得到可写 SessionData，再 `ctx.agents.createFromData(data, { agentOptions, setup })` 移交所有权；不再向 `agents.create` 传 seed。旧宿主保持 `agents.create` 路径；同代次才走 agent 路径。把默认 preset 写进 meta、`agentOptions` 绑定默认模型、setup 里 mount preset 都保留。`sessionData.create` 抛错仍回退旧写入面；`createFromData` 一旦接管 data（失败也由它关闭）便不再回退重写。
+3. **空库代次探测**：0.4.0 的 `sessions.prepare(data, options)` 改收 SessionData，旧的 id 探针失效；有 `sessionData` 服务且无 header 可读时按该世代原生格式 4 兜底，没有该服务的旧宿主继续兜底 3（D8 的 2026-12 补）。
+4. **增量续写**：旧服务级 `append` 保留为第一分支；0.4.0 下若 `ctx.sessions.get(id)` 有活 Session（写租约在它手里），按 `[type, data, opts]` 元组调用 `Session.append` 并 `ctx.sessions.flush(session)`，seq 由宿主按当前日志分配（必须与尾片 seq 对齐，不一致大声拒绝）；没有活 Session 时用 `sessionPersistence.open(id, 'write')` 的 SessionHandle `append` / `flush` / `close`。
+5. **工作区 v3**：唯一主目录读取件 `lib/workspace-ref.mjs` 先认旧 `path` / `cwd`，否则 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)`；`workspace-group`、`cwd-map`、`purge`、`session-actions`、`ignore-watch` 全部走它。`knownWorkspacePaths` 同时读 `$DSH_HOME/storages/workspace.json` 的 v3 环境 resources，递归收集 `path` / `cwd`。`ignore-watch` 在 environments 变更时刷新主目录快照。
+6. **投影缓存**：标题提示改读 `ctx.sessionProjections.getProjectionsFromCache`（先 `['title']`，再带 `acceptLowerFormatVersion: true`），旧 `sessionProjectionCache` 保留为回退；`warmProjection` 在 0.4.0 无 `coldSnapshot` 时返回 false，新路径的缓存由宿主 `session/created` / `turn/end` 必写点生成。
+7. **启动监听**：`agent/session-start` 改为 `agent/created`（payload 多 `source`，部分旧宿主两个事件都有）；`lib/agent-start.mjs` 同时订阅两代并以 Agent 对象 WeakSet 去重，迁移提示与上下文桥接共用它。新宿主以 serial 派发 `agent/created`，会等监听器返回的 Promise，因此迁移提示的扫描在后台跑、监听器同步返回；代价是提示可能晚于首轮才进入上下文。
+
+**代价**：两代接口分支并存，测试要同时覆盖旧/新形状（`test/host-040-compat.test.mjs` + 原有用例）。0.4.0 走活 Session 的增量续写由 `Session.append` 生成事件，`time` 是写入当下（旧拼写保留源时间），seq 由宿主分配而非沿用尾片；这牺牲了来源时间戳。`engines.dsh` 覆盖到 `<0.5.0` 是当前验证边界（0.4.0 仍是 alpha.1），0.5 必须重新对照升级指南。
+
+**重审条件**：宿主把 SessionData 与 Agent 的创建合回一个稳定 API、或给 `SessionPersistence` 重新提供服务级续写，就删掉旧分支；0.5 发布或 0.4 的 alpha 系列改动这些 surface 时重跑升级指南核对并更新上限。
+
+---
+
+## D29. 只缓存最近一段的来源按时间判断增量，不看轮数（2026-12 定）
+
+**背景**：D13 的增量续写以轮数为基线（轮数变多 → 追加第 `known.turns + 1` 轮之后的内容），前提是源只在末尾增长。豆包这类桌面端只在本地缓存每段对话的一个窗口，这个前提不成立：窗口 `1,2 → 2,3` 轮数不变，新轮被当成「没变」漏掉；`1,2 → 3,4,5` 只追加第 5 轮；往上翻之后 `3,4 → 1,2,3,4`，会把 3、4 再追加一遍。另外库是 LevelDB 目录，往已有 `.log` 追加不改变目录 stat，「源未变」短路径会直接跳过。
+
+**决定**：
+1. 转换器用 `movingWindow: true` 声明这种来源，要求每轮都有时间；有轮缺时间时退回轮数基线。判断逻辑在 `lib/turn-window.mjs`（纯函数）。
+2. registry 的会话记录增加 `turnWindow = { first, last, count }`，描述 **DSH 会话里已有的轮**，不是源里当前的窗口。晚于 `last` 的轮续写，轮号从 `count` 接着编；早于 `first` 的轮插不进 append-only 日志，只上报 `olderTurnsSkipped`；旧轮被淘汰不算变化。
+3. D13 的其余守卫不变：已续聊另铸副本、日志被截短跳过。没有 `turnWindow` 的旧记录按「无基线」处理，内容变化时保守另铸一次副本。
+4. 目录形态的库由 `importMultiSource` 的 `contentSignature` 提供逐文件签名，与 SQLite 的 WAL 签名同位存进 `walSig`。
+
+**代价**：被淘汰得太快、两次导入之间从未见过的轮会缺失，日志里看不出断点。升级后豆包的旧会话第一次变化时会多出一份副本。同一轮内的改写仍只能报 `changedInPlace`。
+
+**重审条件**：源提供稳定的轮序号时，改用序号判断，并据此报出中间缺失的轮。

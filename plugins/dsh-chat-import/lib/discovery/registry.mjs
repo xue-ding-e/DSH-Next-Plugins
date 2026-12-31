@@ -16,27 +16,28 @@
 // 在来源族模块里写一个描述符 + 在这里登记一行。
 
 import { homedir } from 'node:os'
-import { claudeSource, qoderSource, workbuddySource, qwenSource, codebuddySource } from './claude.mjs'
+import { claudeSource, qoderSource, workbuddySource, qwenSource, codebuddySource, cherrystudioSource } from './claude.mjs'
 import { codexSource, cursorSource, reasonixSource, openclawSource, piSource, ompSource } from './jsonl.mjs'
 import { geminiSource, antigravitySource } from './gemini.mjs'
 import {
-  opencodeSource, mimocodeSource, kilocodeSource, zcodeSource, teleagentSource, gooseSource, zedSource,
-  crushSource, traeSource, hermesSource,
+  opencodeSource, opencoworkSource, mimocodeSource, kilocodeSource, zcodeSource, teleagentSource, gooseSource, zedSource,
+  crushSource, traeSource, traeCnSource, hermesSource,
 } from './sqlite.mjs'
 import { clineSource } from './cline.mjs'
 import { kimiSource, grokbuildSource, vibeSource, codeartsSource } from './session-dirs.mjs'
 import { doubaoSource } from './indexeddb.mjs'
 import { continueSource, chatgptSource } from './documents.mjs'
+import { jcodeSource } from './jcode.mjs'
 import { dshSource, dsh4Source } from './dsh.mjs'
 import { copilotVscodeSource } from './copilot-vscode.mjs'
 import { copilotCliSource } from './copilot-cli.mjs'
 
 export const SOURCES = Object.freeze([
-  claudeSource, codexSource, cursorSource, geminiSource, antigravitySource, reasonixSource, opencodeSource,
+  claudeSource, codexSource, cursorSource, geminiSource, antigravitySource, reasonixSource, opencodeSource, opencoworkSource,
   mimocodeSource, zcodeSource, grokbuildSource, openclawSource, piSource, ompSource, hermesSource, kimiSource,
   kilocodeSource, qoderSource, chatgptSource, workbuddySource, qwenSource, codebuddySource, continueSource, clineSource,
-  gooseSource, dsh4Source, zedSource, crushSource, teleagentSource, traeSource, doubaoSource, vibeSource, codeartsSource, dshSource,
-  copilotVscodeSource, copilotCliSource,
+  gooseSource, dsh4Source, zedSource, crushSource, teleagentSource, traeSource, traeCnSource, doubaoSource, vibeSource, codeartsSource, dshSource,
+  copilotVscodeSource, copilotCliSource, cherrystudioSource, jcodeSource,
 ])
 
 export const FORMATS = SOURCES.map((s) => s.format)
@@ -60,6 +61,8 @@ export function layoutProject(sourcePath, format) {
 }
 
 function extensionGroup(lower) {
+  // Codex 0.167+ 压缩 rollout：后缀多一层 .zst，但仍按 JSONL 转录族探测
+  if (lower.endsWith('.jsonl.zst')) return 'jsonl'
   if (lower.endsWith('.jsonl')) return 'jsonl'
   if (lower.endsWith('.json')) return 'json'
   if (lower.endsWith('.db')) return 'db'

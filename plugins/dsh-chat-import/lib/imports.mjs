@@ -3,11 +3,15 @@
 // registry 落盘在 `$DSH_HOME/dsh-chat-import/imports.json`
 // （`$DSH_HOME = env.DSH_HOME || ~/.dsh`）。格式：
 //   { version: 1, imports: { <源文件绝对路径>: record } }
-// record = { kind:'single'|'multi', dshId, turns, events, storedEvents?, copies?,
+// record = { kind:'single'|'multi', dshId, turns, events, shape?, storedEvents?, turnWindow?, copies?,
 //            sizeBytes, mtimeMs?, version, args, budget?, importedAt }；multi 用
 //            conversations / sessions 子表逐会话记录 { dshId, turns, events, ... }。
 //    - `storedEvents` = 我们上次落盘后**实测**的 DSH 日志长度（不是转换口径的 events）：
 //      重导时用它判定「DSH 侧会话是否被用户续聊过」（见 decideItem 的重导语义）。
+//    - `shape` = 日志头部形状戳（STORED_SHAPE_VERSION）：缺戳的旧记录重导时先过一次性
+//      存量校验（干净补戳 / 损坏自动修复，见 docs/architecture.md D26）。
+//    - `turnWindow` = 源只缓存最近一段的来源（豆包）已写入轮次的首末时间与轮数（见
+//      lib/turn-window.mjs）；
 //    - `copies` = 被后续重导取代的历史副本 [{ dshId, turns, events, storedEvents?,
 //      importedAt }]：重导另铸副本时不丢账，撤回/清理/体检/挂载仍能枚举到。
 // budget 为上下文预算（token 数，调用方解析后传入）：预算变化 → budgetChanged 跳过并
@@ -29,9 +33,10 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { mkdir, readFile } from 'node:fs/promises'
 import { writeAtomic } from './atomic-write.mjs'
-import { tailSessionEvents } from './convert/index.mjs'
+import { tailSessionEvents, legacyShapeProblems } from './convert/index.mjs'
 import { currentIgnores, ignoreDecisionFor, loadIgnores } from './ignore.mjs'
 import { createBatchTally, tallyItem, batchSummary } from './import-batch.mjs'
+import { turnWindowOf, compareTurnWindow } from './turn-window.mjs'
 // 宿主 ABI 的家在 lib/host-session.mjs（见下方 re-export）：本模块自用这四个（重导判定、
 // 归属反查、归档集合）。
 import {
@@ -39,6 +44,14 @@ import {
 } from './host-session.mjs'
 
 export const REGISTRY_VERSION = 1
+
+// 记录形状戳（docs/architecture.md D26）：shape === STORED_SHAPE_VERSION 表示「这条记录的
+// 目标日志头部形状已验证」——要么由修复后的转换器全新写出（create/replace/经校验的 append），
+// 要么重导时对存量日志做过一次性校验并确认干净。缺戳的旧记录在「源未变」短路径生效前
+// 先过 legacyShapeVerdict 一次性校验：干净补戳、损坏按 D13 基线守卫自动修复。戳只由
+// 全新落盘或实测校验写入；跳过类分支（already-imported / changedInPlace / backfilled）
+// 原样保留旧值，绝不给未验证的日志盖章。
+export const STORED_SHAPE_VERSION = 1
 
 // 进程内写串行链：所有 registry 写依次执行，杜绝并发覆盖；单次失败不阻塞后续写
 let writeChain = Promise.resolve()
@@ -340,6 +353,19 @@ export function unwrapRecord(entry) {
   return null
 }
 
+/** 存量日志的一次性形状判定（D26，短路径闸与增长分支共用这一份）：读目标日志并跑
+ * 两类跨事件检查（缺 protected head / 标题引用错位）。
+ * verdict：'healthy' 干净 / 'corrupt' 命中旧形状 / 'unreadable' 读面存在但读不回
+ *（当前宿主的读取路径自带关系校验，损坏日志正是读不回的一类原因）/ 'no-read-face'
+ * 宿主没有读事件面（无法校验）。events 为 healthy/corrupt 时的实测日志，其余 null。 */
+export async function legacyShapeVerdict(ctx, dshId) {
+  const sp = ctx.get('sessionPersistence')
+  if (!canReadSessionEvents(sp)) return { verdict: 'no-read-face', events: null }
+  const events = await readSessionEvents(ctx, dshId, 0)
+  if (events === null) return { verdict: 'unreadable', events: null }
+  return { verdict: legacyShapeProblems(events).length > 0 ? 'corrupt' : 'healthy', events }
+}
+
 /** 强制重导入的新会话 id：`<baseId>-<n>`，n 取现有后缀最大值 +1（force / 撞 id 避让）。 */
 export function mintForceSessionId(persisted, baseId) {
   const prefix = baseId + '-'
@@ -420,6 +446,9 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
     messages: converted.messages,
     toolCalls: converted.toolCalls,
     skipped: converted.skipped,
+    // 多会话源的降级计数随各会话条目透出；单会话源另由 attachConversionDetails 补齐。
+    ...(typeof converted.unknownEvents === 'number' && converted.unknownEvents > 0 ? { unknownEvents: converted.unknownEvents } : {}),
+    ...(typeof converted.orphanResults === 'number' && converted.orphanResults > 0 ? { orphanResults: converted.orphanResults } : {}),
     alreadyImported: false,
     // 裁剪上报随结果透出（budget/估算/裁剪计数；预算来源由 markTrimmedSource 并入 source）
     ...(converted.trimmed ? { trimmed: converted.trimmed } : {}),
@@ -436,10 +465,16 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
   // itemRecord 的 format = 来源格式（'claude' / 'chatgpt' / …）：来源归属由 registry 记录
   // 承载（会话日志不写导入标记；缺 format 的记录按未知来源处理）。extra 承载
   // storedEvents / copies（重导语义，见模块头与 decideItem 增长分支）。
+  // 形状戳默认随全新落盘写入（STORED_SHAPE_VERSION 注释）；不写盘的分支经 extra 显式
+  // 传 shape: known.shape（保留旧值）或 shape: undefined（legacy 回填：日志未经校验）。
+  // turnWindow（movingWindow 来源）同理：全新落盘写本次窗口，其余分支经 extra 显式给出。
+  const window = turnWindowOf(converted)
   const itemRecord = (dshId, t, ev, format, extra = {}) => ({
     dshId,
     turns: t,
     events: ev,
+    shape: STORED_SHAPE_VERSION,
+    ...(window ? { turnWindow: window } : {}),
     ...(format ? { format } : {}),
     ...extra,
   })
@@ -457,11 +492,51 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
     known = null
   }
 
+  // 存量旧形状修复（D26）：短路径闸（lib/import-state.mjs 的 singleShortPathChecked）
+  // 或下方增长分支的一次性校验判定日志损坏后，在 known 上挂 __repair 标记，这里消费。
+  // 修复动作沿用 D13 的保守守卫：纯镜像（实测长度 == 基线）才同 id 原地 replace；
+  // 已被续聊 / 被截短 / 无基线 / 读不回（当前宿主上损坏日志本身就过不了读取校验）
+  // 一律另铸副本，旧会话收进 copies，绝不销毁无法检查的日志。
+  const repairDecision = (mode) => {
+    const previous = known.dshId
+    if (mode === 'replace') {
+      return {
+        ...base,
+        sessionId: previous,
+        status: 'replaced',
+        repaired: 'legacy-shape',
+        __action: 'replace',
+        __meta: { ...meta, id: previous },
+        __events: events,
+        __itemRecord: itemRecord(previous, turns.length, events.length, importFormat, { copies: known.copies }),
+      }
+    }
+    const newId = persisted.has(meta.id) ? mintForceSessionId(persisted, meta.id) : meta.id
+    return {
+      ...base,
+      sessionId: newId,
+      status: 'imported',
+      repaired: 'legacy-shape',
+      __action: 'create',
+      __meta: { ...meta, id: newId },
+      __events: events,
+      __itemRecord: itemRecord(newId, turns.length, events.length, importFormat, { copies: supersededEntry(known) }),
+      reimported: { previous, current: newId, reason: 'legacy-shape' },
+    }
+  }
+  if (known && known.__repair && typeof known.dshId === 'string'
+    && persisted.has(known.dshId) && !archived.has(known.dshId)) {
+    return repairDecision(known.__repair)
+  }
+
   // 已知记录且为可续写形态（有 dshId + turns）时走增量状态机；缺 turns 的
   // legacy/残缺记录（unwrapRecord 解出的旧 string 记录只有 dshId）被挡在此守卫外，
   // 落进下方「无记录」分支做 legacy 回填。
   if (known && typeof known.dshId === 'string' && typeof known.turns === 'number') {
     const targetId = known.dshId
+    // 不写盘的跳过分支沿用旧记录的落盘基线与副本账：丢了 storedEvents，下次源增长会被当成
+    // 「无基线」误铸副本；丢了 copies，历史副本就无法撤回 / 清理。
+    const kept = { shape: known.shape, storedEvents: known.storedEvents, copies: known.copies, turnWindow: known.turnWindow }
     // replace：同 id 删工件后全量重导（面板「刷新已导入」）；不新建副本。
     if (args.replace === true) {
       return {
@@ -496,14 +571,37 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
     // 后实测的日志长度（缺它 = 无基线）：相等 → 纯镜像，续写尾部；大于 → 用户已在 DSH 续聊，
     // 追加会污染他自己的对话 → 另铸副本；小于 → 日志被外部截短 → 不写、跳过上报；无基线 →
     // 不可判定 → 保守另铸副本一次并回填基线。用户心智：重复导入 = 要一份新副本。
-    if (turns.length > known.turns) {
-      const fromSeq = await storedEventCount(ctx, targetId)
+    //
+    // movingWindow 来源（D29）不看轮数：晚于已写入末轮的才是新增；没有窗口记录的旧条目按
+    // 「无基线」处理。
+    const previous = window && known.turnWindow ? known.turnWindow : null
+    const { newTurns, olderTurns } = previous
+      ? compareTurnWindow(turns, previous)
+      : { newTurns: turns.length - known.turns, olderTurns: 0 }
+    const unknownWindow = window !== null && previous === null
+      && (turns.length !== known.turns || events.length !== known.events)
+    if (olderTurns > 0) base.olderTurnsSkipped = olderTurns
+    if (newTurns > 0 || unknownWindow) {
+      // 无形状戳的旧记录：续写前先做一次性存量校验（D26）——把头部损坏的日志续写下去
+      // 只会让坏形状继续打不开，还给记录盖上「已验证」的戳。读事件与量长度共用同一次
+      // 读取；有戳记录走既有的 storedEventCount 口径，不多读。
+      const unshaped = known.shape !== STORED_SHAPE_VERSION
+      const verdict = unshaped ? await legacyShapeVerdict(ctx, targetId) : null
+      const fromSeq = unshaped
+        ? (verdict.events === null ? null : verdict.events.length)
+        : await storedEventCount(ctx, targetId)
       if (fromSeq === null) {
+        // 读面存在却读不回这份日志：按「无法检查」保守另铸副本（绝不销毁读不回的日志）
+        if (unshaped && verdict.verdict === 'unreadable') return repairDecision('copy')
         // 连日志长度都读不到（后端不可用）：绝不冒险 append 错误 seq，也不复制会话
         return { ...base, sessionId: targetId, status: 'already-imported', alreadyImported: true, appendedSkipped: 'stored-length-unknown' }
       }
-      const baseline = typeof known.storedEvents === 'number' ? known.storedEvents : null
+      const baseline = typeof known.storedEvents === 'number' && !unknownWindow ? known.storedEvents : null
+      if (unshaped && verdict.verdict === 'corrupt') {
+        return repairDecision(baseline !== null && fromSeq === baseline ? 'replace' : 'copy')
+      }
       if (baseline === null || fromSeq > baseline) {
+        delete base.olderTurnsSkipped // 副本是完整的一份，没有跳过任何轮
         const reason = baseline === null ? 'baseline-missing' : 'continued-in-dsh'
         const newId = persisted.has(meta.id) ? mintForceSessionId(persisted, meta.id) : meta.id
         return {
@@ -520,7 +618,10 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
       if (fromSeq < baseline) {
         return { ...base, sessionId: targetId, status: 'already-imported', alreadyImported: true, storedShrunk: true }
       }
-      const tail = tailSessionEvents(converted, { fromTurn: known.turns + 1, fromSeq })
+      const keptTurns = turns.length - newTurns
+      const tail = tailSessionEvents(converted, {
+        fromTurn: keptTurns + 1, fromSeq, turnOffset: previous ? previous.count - keptTurns : 0,
+      })
       if (tail.events.length === 0) {
         // 轮数增加但没有可截取事件（理论不可达）：保守跳过
         return { ...base, sessionId: targetId, status: 'already-imported', alreadyImported: true }
@@ -532,16 +633,28 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
         __action: 'append',
         __targetId: targetId,
         __tailEvents: tail.events,
-        // registry.events 保持转换口径计数（= 已知 + 本次尾），供下次「轮数相等时
-        // 事件数比对」用；storedEvents 是追加后的实测长度（fromSeq 是追加前的实测值，
+        // registry.events 保持转换口径计数（= 已知 + 本次尾；窗口来源的旧轮会被淘汰，取本次
+        // 全量），供下次「轮数相等时事件数比对」用；storedEvents 是追加后的实测长度（fromSeq 是追加前的实测值，
         // 宿主按我们给的 seq 连续追加，故直接相加，不再多读一次日志）。
-        __itemRecord: itemRecord(targetId, turns.length, known.events + tail.events.length, importFormat, {
+        __itemRecord: itemRecord(targetId, turns.length, previous ? events.length : known.events + tail.events.length, importFormat, {
           copies: known.copies,
           storedEvents: fromSeq + tail.events.length,
+          ...(previous ? { turnWindow: { first: previous.first, last: window.last, count: previous.count + newTurns } } : {}),
         }),
-        appendedTurns: turns.length - known.turns,
+        appendedTurns: newTurns,
         appendedEvents: tail.events.length,
         ...(tail.droppedBoundaryResults > 0 ? { droppedBoundaryResults: tail.droppedBoundaryResults } : {}),
+      }
+    }
+
+    // 窗口动了但没有更新的轮（旧轮被淘汰 / 往上翻补回更早的轮）：会话已是最新，记录原样保留
+    if (previous && (turns.length !== known.turns || olderTurns > 0)) {
+      return {
+        ...base,
+        sessionId: targetId,
+        status: 'already-imported',
+        alreadyImported: true,
+        __itemRecord: { ...known },
       }
     }
 
@@ -553,7 +666,8 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
         status: 'already-imported',
         alreadyImported: true,
         sourceShrunk: true,
-        __itemRecord: itemRecord(targetId, known.turns, known.events, importFormat),
+        // 不写盘：形状戳原样保留（未验证的旧记录不能借跳过分支盖章）
+        __itemRecord: itemRecord(targetId, known.turns, known.events, importFormat, kept),
       }
     }
     // 轮数相等：事件数也相等 = 内容未变（文件变了但转换结果一致，如新增畸形行）；
@@ -566,7 +680,7 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
         status: 'already-imported',
         alreadyImported: true,
         changedInPlace: true,
-        __itemRecord: itemRecord(targetId, known.turns, typeof known.events === 'number' ? known.events : events.length, importFormat),
+        __itemRecord: itemRecord(targetId, known.turns, typeof known.events === 'number' ? known.events : events.length, importFormat, kept),
       }
     }
     return {
@@ -574,7 +688,7 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
       sessionId: targetId,
       status: 'already-imported',
       alreadyImported: true,
-      __itemRecord: itemRecord(targetId, known.turns, known.events, importFormat),
+      __itemRecord: itemRecord(targetId, known.turns, known.events, importFormat, kept),
     }
   }
 
@@ -611,7 +725,9 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
         status: 'already-imported',
         alreadyImported: true,
         backfilled: true,
-        __itemRecord: itemRecord(meta.id, turns.length, events.length, importFormat),
+        // 回填只记账、不落盘：存量日志未经校验，不盖形状戳（下次重导短路径生效前
+        // 由 legacyShapeVerdict 一次性校验，干净才补戳、损坏则修复，见 D26）。
+        __itemRecord: itemRecord(meta.id, turns.length, events.length, importFormat, { shape: undefined }),
       }
     }
     // 目标 id 由其它源文件导入（两路径共享同一源 sessionId），或目标会话已被归档
@@ -646,7 +762,7 @@ async function decideItem(ctx, { known, converted, args, persisted, sourcePath, 
  * 为已归档会话 id 集合（缺省从 ctx 读 workspaceRegistry；归档目标视作可重导）。 */
 export async function decideSingle(ctx, { known, converted, stat, args, fingerprint, persisted, sourcePath, budget, archivedIds, importFormat }) {
   // 忽略墓碑：命中即跳过，registry 记录原地保留（解除后可继续增量）。
-  // force 是显式越权导入（用户主动重导），不解除墓碑（解除走 /unignore）。
+  // force 是显式越权导入（用户主动重导），不解除墓碑（解除走 /import-ignore remove）。
   let restoreWorkspace
   if (args.force !== true) {
     const verdict = ignoreDecisionFor({

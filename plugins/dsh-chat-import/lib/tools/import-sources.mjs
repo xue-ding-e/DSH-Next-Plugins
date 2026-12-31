@@ -21,11 +21,11 @@ import {
   convertClaudeJsonl, convertChatgptJson, convertCursorJsonl,
   convertGeminiJson, convertReasonixJsonl, convertPiJsonl, convertOmpJsonl, convertOpencodeJson,
   convertAntigravityJsonl,
-  convertMimocodeJson, convertKilocodeJson, convertZcodeJson, convertGrokbuildJson, convertOpenclawJson,
-  convertTeleagentJson,
+  convertMimocodeJson, convertKilocodeJson, convertZcodeJson, convertGrokbuildJson, convertOpenclawJson, convertJcodeJson,
+  convertOpencoworkJson, convertTeleagentJson,
   convertHermesJson, convertKimiWire, convertQoderJsonl, convertWorkbuddyJsonl, convertQwenJsonl, convertDshJsonl, convertLocalJsonl,
-  convertContinueJson, convertClineJson, convertGooseJson, convertZedJson, convertCrushJson, convertTraeJson, convertVibeJson,
-  convertCodeartsJson, convertCodebuddyJsonl,
+  convertContinueJson, convertClineJson, convertGooseJson, convertZedJson, convertCrushJson, convertTraeJson, convertTraeCnJson, convertVibeJson,
+  convertCodeartsJson, convertCodebuddyJsonl, convertCherrystudioJsonl,
   convertDoubaoSession, convertCopilotVscodeJson, convertCopilotCliJsonl,
 } from '../convert/index.mjs'
 import { importVibeFile, importVibeDirectory, previewVibeFile, previewVibeDirectory, vibeIsSessionDir } from '../sources/vibe.mjs'
@@ -37,17 +37,19 @@ import { importZedFile, importZedDirectory, previewZedFile, previewZedDirectory 
 import { importCodexFile, importCodexDirectory, previewCodexFile, previewCodexDirectory } from '../sources/codex.mjs'
 import { importCrushFile, importCrushDirectory, crushDeriveArgs, previewCrushFile, previewCrushDirectory } from '../sources/crush.mjs'
 import { importOpencodeFile, importOpencodeDirectory, previewOpencodeFile, previewOpencodeDirectory } from '../sources/opencode.mjs'
+import { importOpencoworkFile, importOpencoworkDirectory, previewOpencoworkFile, previewOpencoworkDirectory } from '../sources/opencowork.mjs'
 import { importMimocodeFile, importMimocodeDirectory, previewMimocodeFile, previewMimocodeDirectory } from '../sources/mimocode.mjs'
 import { importTeleagentFile, importTeleagentDirectory, previewTeleagentFile, previewTeleagentDirectory } from '../sources/teleagent.mjs'
 import { importKilocodeFile, importKilocodeDirectory, previewKilocodeFile, previewKilocodeDirectory } from '../sources/kilocode.mjs'
 import { importZcodeFile, importZcodeDirectory, previewZcodeFile, previewZcodeDirectory } from '../sources/zcode.mjs'
 import { importTraeFile, importTraeDirectory, previewTraeFile, previewTraeDirectory } from '../sources/trae.mjs'
+import { importTraeCnFile, importTraeCnDirectory, previewTraeCnFile, previewTraeCnDirectory } from '../sources/trae-cn.mjs'
 import { importDoubaoDirectory, previewDoubaoDirectory } from '../sources/doubao.mjs'
 import { clineDeriveArgs, collectClineFiles } from '../sources/cline.mjs'
 import { copilotVscodeDeriveArgs, collectCopilotVscodeFiles } from '../sources/copilot-vscode.mjs'
 import { collectCopilotCliFiles } from '../sources/copilot-cli.mjs'
 import { readDshText, collectDshFiles } from '../sources/dsh.mjs'
-import { collectJsonFiles, DESTINATION_FINGERPRINT_KEYS } from '../import-core.mjs'
+import { collectFiles, collectJsonFiles, DESTINATION_FINGERPRINT_KEYS } from '../import-core.mjs'
 import { grokbuildIsSessionDir, fsStatOf } from '../discovery/session-dirs.mjs'
 import {
   importChatgptFile, importChatgptDirectory,
@@ -109,6 +111,16 @@ export function buildImportSources(ctx, registryDir) {
       sourceLabel: 'Claude Code',
       convert: convertClaudeJsonl,
       registry: { dir: registryDir, fingerprintKeys: [...FULL_HISTORY_KEYS, 'includeToolUseResult', ...DESTINATION_FINGERPRINT_KEYS] },
+      derive: { args: stemArgs('fileStem') },
+    },
+    // cherrystudio：Claude 同构记录 + 流式快照折叠（convert/cherrystudio.mjs）。
+    // 主转录判定、cwd 映射与 claude 同源；源侧无压缩记录，不声明 fullHistory
+    //（见 test/full-history-surface.test.mjs 的 KNOWN_GAPS）。
+    {
+      format: 'cherrystudio',
+      sourceLabel: 'Cherry Studio',
+      convert: convertCherrystudioJsonl,
+      registry: { dir: registryDir, fingerprintKeys: [...DESTINATION_FINGERPRINT_KEYS] },
       derive: { args: stemArgs('fileStem') },
     },
     // codex：rollout 文件（新版会把一个会话拆成多个分页文件）——任意一页都解析整链一次
@@ -179,12 +191,23 @@ export function buildImportSources(ctx, registryDir) {
       label: SESSION_LABEL,
       multiSession: true,
     },
+    // openCoWork / NextCoWork：一个 format、两种 SQLite schema；读取层按关键列识别
+    // legacy content/sort_order 与 next parts/ordinal，一库多会话恒批量。
+    {
+      format: 'opencowork',
+      sourceLabel: 'openCoWork',
+      convert: convertOpencoworkJson,
+      io: sourceIo([importOpencoworkFile, importOpencoworkDirectory, previewOpencoworkFile, previewOpencoworkDirectory], hostOpts, { alwaysBatch: true }),
+      registry,
+      label: SESSION_LABEL,
+      multiSession: true,
+    },
     // opencode 的三个 fork（SQLite 三表 schema 同构 / 超集），读取 / 导入 / 预览复用
     // opencode 管线，各自差异（库文件名、provider 标签、会话过滤）收在
     // lib/sources/<src>.mjs 与 lib/convert/<src>.mjs：
     //   mimocode  —— mimocode.db，session 表无 model 列，过滤后台任务会话；
     //   kilocode  —— ~/.local/share/kilo/kilo.db，跳过子会话 / 归档会话；
-    //   teleagent —— TeleAgent/users/<账户>/teleagent.db（多账户目录，目录模式无递归）。
+    //   teleagent —— TeleAgent/users/<账户>/teleagent.db（多账户目录，支持账户目录 / users/ / 数据根逐账户导入）。
     {
       format: 'mimocode',
       // 压缩感知来源：fullHistory 改变转换产物（写不写原生压缩检查点），进参数指纹
@@ -226,6 +249,18 @@ export function buildImportSources(ctx, registryDir) {
       sourceLabel: 'Trae Work',
       convert: convertTraeJson,
       io: sourceIo([importTraeFile, importTraeDirectory, previewTraeFile, previewTraeDirectory], hostOpts, { alwaysBatch: true }),
+      registry,
+      label: SESSION_LABEL,
+      multiSession: true,
+    },
+    // Trae CN：国内版新版客户端的会话正文在 ModularData/ai-agent/database.db 的
+    // SQLCipher v4 加密库（旧版 vscdb 路径由上面的 trae 覆盖）。密钥来自本地密钥
+    // 文件或宿主环境变量。目录模式接受 ModularData/ai-agent 根。
+    {
+      format: 'trae-cn',
+      sourceLabel: 'Trae CN',
+      convert: convertTraeCnJson,
+      io: sourceIo([importTraeCnFile, importTraeCnDirectory, previewTraeCnFile, previewTraeCnDirectory], hostOpts, { alwaysBatch: true }),
       registry,
       label: SESSION_LABEL,
       multiSession: true,
@@ -312,6 +347,19 @@ export function buildImportSources(ctx, registryDir) {
       convert: convertOpenclawJson,
       registry,
       derive: { args: (target) => openclawDeriveArgs(ctx, target) },
+    },
+    // jcode：~/.jcode/sessions 下的会话 JSON（每文件一个完整会话快照，title 常为 null、
+    // 会话名在 short_name）。无伴读索引，命名由转换器自身取；目录批量走默认状态机递归
+    // 收集 session_*.json。
+    {
+      format: 'jcode',
+      sourceLabel: 'jcode',
+      convert: convertJcodeJson,
+      registry,
+      // 只收 session_*.json：coord.json / req.json 是运行状态文件，.bak 是备份。
+      derive: {
+        collect: (c, d, o, r) => collectFiles(c, d, o, r, (e) => /^session_[^\\/]+\.json$/i.test(e.name)),
+      },
     },
     // hermes：~/.hermes/state.db（SQLite 权威索引，恒批量）+ sessions/*.jsonl 回退
     //（db 不可用时）。.db 单文件恒批量；单 .jsonl = 单会话；目录优先 state.db、不可用则

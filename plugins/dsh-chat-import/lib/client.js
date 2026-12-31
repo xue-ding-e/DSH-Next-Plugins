@@ -138,8 +138,8 @@ window.__ModuleLoader__.load({
         "clearSelection": "清空",
         "toast.skipped": "已跳过 {n} 个未变化 / 无法安全续写的对话",
         "toast.ignore": "重新导入为新会话",
-        // 被忽略墓碑挡下：说清被什么挡住、给两条出路（按钮 = force 一次性越权；文本点名 /unignore）
-        "toast.ignored": "{n} 个源被忽略记录挡下{reason}，未导入（永久解除：/unignore）",
+        // 被忽略墓碑挡下：说清被什么挡住、给两条出路（按钮 = force 一次性越权；文本点名 /import-ignore remove）
+        "toast.ignored": "{n} 个源被忽略记录挡下{reason}，未导入（永久解除：/import-ignore remove）",
         "toast.forceImport": "仍然导入",
         "refresh": "刷新",
         "refresh.title": "重新扫描；源文件未改时复用 scan-cache，通常几秒完成",
@@ -405,7 +405,7 @@ window.__ModuleLoader__.load({
         "clearSelection": "Clear",
         "toast.skipped": "Skipped {n} conversation(s) that are unchanged or cannot be appended safely",
         "toast.ignore": "Re-import as a new session",
-        "toast.ignored": "{n} source(s) blocked by an ignore record{reason}; not imported (run /unignore to clear it permanently)",
+        "toast.ignored": "{n} source(s) blocked by an ignore record{reason}; not imported (run /import-ignore remove to clear it permanently)",
         "toast.forceImport": "Import anyway",
         "refresh": "Refresh",
         "refresh.title": "Rescan; unchanged files reuse scan-cache and finish in seconds",
@@ -699,7 +699,7 @@ window.__ModuleLoader__.load({
     const SOURCES = [
       // DSH 两代置顶（紧随「全部来源」）：这是本插件自己的会话格式，最常被用来做迁移/续聊
       "", "dsh", "dsh4", "claude-code", "codex", "chatgpt", "copilot-vscode", "copilot-cli", "cursor", "gemini", "antigravity", "reasonix",
-      "opencode", "mimocode", "teleagent", "kilocode", "zcode", "grokbuild", "openclaw", "pi", "omp", "hermes", "kimi", "qoder", "workbuddy", "codebuddy", "qwen", "trae", "doubao", "vibe", "codearts", "continue", "cline", "goose", "zed", "crush",
+      "opencode", "opencowork", "mimocode", "teleagent", "kilocode", "zcode", "grokbuild", "openclaw", "pi", "omp", "hermes", "kimi", "qoder", "workbuddy", "codebuddy", "qwen", "trae", "trae-cn", "doubao", "vibe", "codearts", "continue", "cline", "goose", "zed", "crush", "cherrystudio", "jcode",
     ];
     // 「导入到」下拉：dsh3 / dsh4 = 建指定代次的 DSH 会话日志（宿主按 header.version 落盘），
     // 默认项由探测到的宿主版本决定（面板在首个扫描响应里带回 dshVersion）。其余值 = 转投到
@@ -708,19 +708,19 @@ window.__ModuleLoader__.load({
     // discovery format 短名 → 客户端来源 id（构建 /api-import/import 的 items）。
     const FORMAT_SOURCE = {
       claude: "claude-code", codex: "codex", chatgpt: "chatgpt", "copilot-vscode": "copilot-vscode", "copilot-cli": "copilot-cli", cursor: "cursor",
-      gemini: "gemini", antigravity: "antigravity", reasonix: "reasonix", opencode: "opencode", mimocode: "mimocode", teleagent: "teleagent", kilocode: "kilocode", zcode: "zcode",
-      grokbuild: "grokbuild", openclaw: "openclaw", pi: "pi", omp: "omp", hermes: "hermes",
-      kimi: "kimi", qoder: "qoder", workbuddy: "workbuddy", codebuddy: "codebuddy", qwen: "qwen", trae: "trae", doubao: "doubao", vibe: "vibe", codearts: "codearts", continue: "continue", cline: "cline", goose: "goose", zed: "zed", crush: "crush", dsh: "dsh", dsh4: "dsh4",
+      gemini: "gemini", antigravity: "antigravity", reasonix: "reasonix", opencode: "opencode", opencowork: "opencowork", mimocode: "mimocode", teleagent: "teleagent", kilocode: "kilocode", zcode: "zcode",
+      grokbuild: "grokbuild", openclaw: "openclaw", pi: "pi", omp: "omp", hermes: "hermes", jcode: "jcode",
+      kimi: "kimi", qoder: "qoder", workbuddy: "workbuddy", codebuddy: "codebuddy", qwen: "qwen", trae: "trae", "trae-cn": "trae-cn", doubao: "doubao", vibe: "vibe", codearts: "codearts", continue: "continue", cline: "cline", goose: "goose", zed: "zed", crush: "crush", dsh: "dsh", dsh4: "dsh4", cherrystudio: "cherrystudio",
     };
     // 来源展示名（产品名不翻译）
     const SOURCE_LABELS = {
       "claude-code": "Claude", codex: "Codex", chatgpt: "ChatGPT", "copilot-vscode": "Copilot VS Code", "copilot-cli": "Copilot CLI", cursor: "Cursor",
-      gemini: "Gemini CLI", antigravity: "Antigravity", reasonix: "Reasonix", opencode: "OpenCode", mimocode: "MimoCode",
+      gemini: "Gemini CLI", antigravity: "Antigravity", reasonix: "Reasonix", opencode: "OpenCode", opencowork: "openCoWork", mimocode: "MimoCode",
       teleagent: "TeleAgent",
       kilocode: "Kilo Code",
-      zcode: "ZCode", grokbuild: "Grok Build", openclaw: "OpenClaw", pi: "Pi", omp: "oh-my-pi",
+      zcode: "ZCode", grokbuild: "Grok Build", openclaw: "OpenClaw", pi: "Pi", omp: "oh-my-pi", jcode: "jcode",
       hermes: "Hermes", kimi: "Kimi CLI", qoder: "Qoder CLI", workbuddy: "WorkBuddy", codebuddy: "CodeBuddy Code",
-      qwen: "QwenWork", trae: "Trae Work", doubao: "Doubao", vibe: "Mistral Vibe", codearts: "CodeArts Desktop", continue: "Continue", cline: "Cline", goose: "Goose", zed: "Zed", crush: "Crush",
+      qwen: "QwenWork", trae: "Trae Work", "trae-cn": "Trae CN", doubao: "Doubao", vibe: "Mistral Vibe", codearts: "CodeArts Desktop", continue: "Continue", cline: "Cline", goose: "Goose", zed: "Zed", crush: "Crush", cherrystudio: "Cherry Studio",
       // DSH 按会话日志代次拆两项（与 discovery 的 format 一一对应）：V0–V3 归 "dsh"，V4+ 归 "dsh4"。
       // 这里是中性短名（会话行提示/aria 用）；下拉里的完整展示名（「DSH V3 会话格式」）走 i18n。
       dsh: "DSH V3", dsh4: "DSH V4",
@@ -738,10 +738,14 @@ window.__ModuleLoader__.load({
     };
     // Crush 同为缩写卡（与 assets/agents/crush.svg 同款）
     SOURCE_BADGES.crush = { color: "#5A56E0", text: "Cr" };
+    // openCoWork / NextCoWork 无可信矢量标 → 中性缩写卡，不伪造品牌标。
+    SOURCE_BADGES.opencowork = { color: "#2563EB", text: "OC" };
     // TeleAgent（星辰超级智能体）与 Trae 无公开矢量品牌标 → 缩写卡
     SOURCE_BADGES.teleagent = { color: "#0B57D0", text: "TA" };
     // Trae 的官方图标不在当前静态图标包中 → 使用中性缩写卡，避免伪造品牌标。
     SOURCE_BADGES.trae = { color: "#3B82F6", text: "Tr" };
+    // Trae CN 同上：中性缩写卡（国内版，与 Trae Work 区分用不同底色）。
+    SOURCE_BADGES["trae-cn"] = { color: "#0EA5E9", text: "TC" };
     // 豆包也没有可信的矢量品牌标 → 同款中性缩写卡（不冒充品牌标）
     SOURCE_BADGES.doubao = { color: "#1E6FFF", text: "Db" };
     // Mistral Vibe 使用品牌橙色缩写卡
@@ -750,6 +754,8 @@ window.__ModuleLoader__.load({
     SOURCE_BADGES.codearts = { color: "#C7000B", text: "CA" };
     // CodeBuddy Code（腾讯云代码助手 CLI）没有可信的矢量品牌标 → 中性缩写卡（不冒充品牌标）
     SOURCE_BADGES.codebuddy = { color: "#0052D9", text: "CB" };
+    // jcode 官方标识（jcode 仓库 assets/brand/jcode-mark.svg；官方 mark 透明底，按同一白卡内联）
+    SOURCE_BADGES.jcode = { svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\" width=\"100%\" height=\"100%\"><rect width=\"512\" height=\"512\" rx=\"96\" fill=\"#fff\"/><g fill=\"#111\"><circle cx=\"389.65\" cy=\"45.62\" r=\"0.91\"/><circle cx=\"397.67\" cy=\"53.65\" r=\"1.91\"/><circle cx=\"405.69\" cy=\"61.67\" r=\"2.93\"/><circle cx=\"413.72\" cy=\"69.69\" r=\"3.66\"/><circle cx=\"421.74\" cy=\"77.72\" r=\"3.91\"/><circle cx=\"429.76\" cy=\"85.74\" r=\"3.88\"/><circle cx=\"437.79\" cy=\"93.76\" r=\"3.53\"/><circle cx=\"445.81\" cy=\"101.79\" r=\"2.74\"/><circle cx=\"453.83\" cy=\"109.81\" r=\"1.83\"/><circle cx=\"461.86\" cy=\"117.83\" r=\"0.84\"/><circle cx=\"357.55\" cy=\"29.58\" r=\"2.55\"/><circle cx=\"365.57\" cy=\"37.60\" r=\"5.03\"/><circle cx=\"373.60\" cy=\"45.62\" r=\"6.14\"/><circle cx=\"381.62\" cy=\"53.65\" r=\"6.33\"/><circle cx=\"389.65\" cy=\"61.67\" r=\"6.27\"/><circle cx=\"397.67\" cy=\"69.69\" r=\"6.20\"/><circle cx=\"405.69\" cy=\"77.72\" r=\"6.13\"/><circle cx=\"413.72\" cy=\"85.74\" r=\"6.08\"/><circle cx=\"421.74\" cy=\"93.76\" r=\"6.03\"/><circle cx=\"429.76\" cy=\"101.79\" r=\"5.98\"/><circle cx=\"437.79\" cy=\"109.81\" r=\"5.92\"/><circle cx=\"445.81\" cy=\"117.83\" r=\"5.83\"/><circle cx=\"453.83\" cy=\"125.86\" r=\"5.68\"/><circle cx=\"461.86\" cy=\"133.88\" r=\"5.28\"/><circle cx=\"469.88\" cy=\"141.90\" r=\"4.23\"/><circle cx=\"477.90\" cy=\"149.93\" r=\"2.14\"/><circle cx=\"325.46\" cy=\"13.53\" r=\"1.05\"/><circle cx=\"333.48\" cy=\"21.55\" r=\"4.64\"/><circle cx=\"341.50\" cy=\"29.58\" r=\"6.45\"/><circle cx=\"349.53\" cy=\"37.60\" r=\"6.51\"/><circle cx=\"357.55\" cy=\"45.62\" r=\"6.38\"/><circle cx=\"365.57\" cy=\"53.65\" r=\"6.24\"/><circle cx=\"373.60\" cy=\"61.67\" r=\"6.12\"/><circle cx=\"381.62\" cy=\"69.69\" r=\"6.02\"/><circle cx=\"389.65\" cy=\"77.72\" r=\"5.94\"/><circle cx=\"397.67\" cy=\"85.74\" r=\"5.89\"/><circle cx=\"405.69\" cy=\"93.76\" r=\"5.86\"/><circle cx=\"413.72\" cy=\"101.79\" r=\"5.85\"/><circle cx=\"421.74\" cy=\"109.81\" r=\"5.85\"/><circle cx=\"429.76\" cy=\"117.83\" r=\"5.87\"/><circle cx=\"437.79\" cy=\"125.86\" r=\"5.88\"/><circle cx=\"445.81\" cy=\"133.88\" r=\"5.87\"/><circle cx=\"453.83\" cy=\"141.90\" r=\"5.83\"/><circle cx=\"461.86\" cy=\"149.93\" r=\"5.75\"/><circle cx=\"469.88\" cy=\"157.95\" r=\"5.58\"/><circle cx=\"477.90\" cy=\"165.97\" r=\"5.19\"/><circle cx=\"485.93\" cy=\"174.00\" r=\"3.62\"/><circle cx=\"493.95\" cy=\"182.02\" r=\"1.09\"/><circle cx=\"301.39\" cy=\"5.50\" r=\"0.63\"/><circle cx=\"309.41\" cy=\"13.53\" r=\"4.63\"/><circle cx=\"317.43\" cy=\"21.55\" r=\"6.72\"/><circle cx=\"325.46\" cy=\"29.58\" r=\"6.59\"/><circle cx=\"333.48\" cy=\"37.60\" r=\"6.40\"/><circle cx=\"341.50\" cy=\"45.62\" r=\"6.20\"/><circle cx=\"349.53\" cy=\"53.65\" r=\"6.02\"/><circle cx=\"357.55\" cy=\"61.67\" r=\"5.86\"/><circle cx=\"365.57\" cy=\"69.69\" r=\"5.72\"/><circle cx=\"373.60\" cy=\"77.72\" r=\"5.61\"/><circle cx=\"381.62\" cy=\"85.74\" r=\"5.54\"/><circle cx=\"389.65\" cy=\"93.76\" r=\"5.51\"/><circle cx=\"397.67\" cy=\"101.79\" r=\"5.50\"/><circle cx=\"405.69\" cy=\"109.81\" r=\"5.53\"/><circle cx=\"413.72\" cy=\"117.83\" r=\"5.58\"/><circle cx=\"421.74\" cy=\"125.86\" r=\"5.64\"/><circle cx=\"429.76\" cy=\"133.88\" r=\"5.72\"/><circle cx=\"437.79\" cy=\"141.90\" r=\"5.78\"/><circle cx=\"445.81\" cy=\"149.93\" r=\"5.83\"/><circle cx=\"453.83\" cy=\"157.95\" r=\"5.85\"/><circle cx=\"461.86\" cy=\"165.97\" r=\"5.83\"/><circle cx=\"469.88\" cy=\"174.00\" r=\"5.74\"/><circle cx=\"477.90\" cy=\"182.02\" r=\"5.55\"/><circle cx=\"485.93\" cy=\"190.05\" r=\"5.15\"/><circle cx=\"493.95\" cy=\"198.07\" r=\"3.61\"/><circle cx=\"501.97\" cy=\"206.09\" r=\"0.76\"/><circle cx=\"285.34\" cy=\"5.50\" r=\"2.63\"/><circle cx=\"293.36\" cy=\"13.53\" r=\"6.58\"/><circle cx=\"301.39\" cy=\"21.55\" r=\"6.72\"/><circle cx=\"309.41\" cy=\"29.58\" r=\"6.50\"/><circle cx=\"317.43\" cy=\"37.60\" r=\"6.26\"/><circle cx=\"325.46\" cy=\"45.62\" r=\"6.01\"/><circle cx=\"333.48\" cy=\"53.65\" r=\"5.78\"/><circle cx=\"341.50\" cy=\"61.67\" r=\"5.57\"/><circle cx=\"349.53\" cy=\"69.69\" r=\"5.39\"/><circle cx=\"357.55\" cy=\"77.72\" r=\"5.24\"/><circle cx=\"365.57\" cy=\"85.74\" r=\"5.13\"/><circle cx=\"373.60\" cy=\"93.76\" r=\"5.06\"/><circle cx=\"381.62\" cy=\"101.79\" r=\"5.04\"/><circle cx=\"389.65\" cy=\"109.81\" r=\"5.07\"/><circle cx=\"397.67\" cy=\"117.83\" r=\"5.13\"/><circle cx=\"405.69\" cy=\"125.86\" r=\"5.22\"/><circle cx=\"413.72\" cy=\"133.88\" r=\"5.34\"/><circle cx=\"421.74\" cy=\"141.90\" r=\"5.47\"/><circle cx=\"429.76\" cy=\"149.93\" r=\"5.60\"/><circle cx=\"437.79\" cy=\"157.95\" r=\"5.72\"/><circle cx=\"445.81\" cy=\"165.97\" r=\"5.81\"/><circle cx=\"453.83\" cy=\"174.00\" r=\"5.87\"/><circle cx=\"461.86\" cy=\"182.02\" r=\"5.89\"/><circle cx=\"469.88\" cy=\"190.05\" r=\"5.83\"/><circle cx=\"477.90\" cy=\"198.07\" r=\"5.69\"/><circle cx=\"485.93\" cy=\"206.09\" r=\"5.40\"/><circle cx=\"493.95\" cy=\"214.12\" r=\"4.75\"/><circle cx=\"501.97\" cy=\"222.14\" r=\"2.41\"/><circle cx=\"269.29\" cy=\"5.50\" r=\"4.54\"/><circle cx=\"277.32\" cy=\"13.53\" r=\"6.89\"/><circle cx=\"285.34\" cy=\"21.55\" r=\"6.69\"/><circle cx=\"293.36\" cy=\"29.58\" r=\"6.43\"/><circle cx=\"301.39\" cy=\"37.60\" r=\"6.14\"/><circle cx=\"309.41\" cy=\"45.62\" r=\"5.86\"/><circle cx=\"317.43\" cy=\"53.65\" r=\"5.57\"/><circle cx=\"325.46\" cy=\"61.67\" r=\"5.31\"/><circle cx=\"333.48\" cy=\"69.69\" r=\"5.07\"/><circle cx=\"341.50\" cy=\"77.72\" r=\"4.86\"/><circle cx=\"349.53\" cy=\"85.74\" r=\"4.69\"/><circle cx=\"357.55\" cy=\"93.76\" r=\"4.58\"/><circle cx=\"365.57\" cy=\"101.79\" r=\"4.52\"/><circle cx=\"373.60\" cy=\"109.81\" r=\"4.51\"/><circle cx=\"381.62\" cy=\"117.83\" r=\"4.56\"/><circle cx=\"389.65\" cy=\"125.86\" r=\"4.66\"/><circle cx=\"397.67\" cy=\"133.88\" r=\"4.80\"/><circle cx=\"405.69\" cy=\"141.90\" r=\"4.97\"/><circle cx=\"413.72\" cy=\"149.93\" r=\"5.16\"/><circle cx=\"421.74\" cy=\"157.95\" r=\"5.35\"/><circle cx=\"429.76\" cy=\"165.97\" r=\"5.54\"/><circle cx=\"437.79\" cy=\"174.00\" r=\"5.70\"/><circle cx=\"445.81\" cy=\"182.02\" r=\"5.83\"/><circle cx=\"453.83\" cy=\"190.05\" r=\"5.92\"/><circle cx=\"461.86\" cy=\"198.07\" r=\"5.95\"/><circle cx=\"469.88\" cy=\"206.09\" r=\"5.91\"/><circle cx=\"477.90\" cy=\"214.12\" r=\"5.78\"/><circle cx=\"485.93\" cy=\"222.14\" r=\"5.52\"/><circle cx=\"493.95\" cy=\"230.16\" r=\"5.03\"/><circle cx=\"501.97\" cy=\"238.19\" r=\"3.56\"/><circle cx=\"253.25\" cy=\"5.50\" r=\"5.39\"/><circle cx=\"261.27\" cy=\"13.53\" r=\"6.91\"/><circle cx=\"269.29\" cy=\"21.55\" r=\"6.68\"/><circle cx=\"277.32\" cy=\"29.58\" r=\"6.39\"/><circle cx=\"285.34\" cy=\"37.60\" r=\"6.08\"/><circle cx=\"293.36\" cy=\"45.62\" r=\"5.75\"/><circle cx=\"301.39\" cy=\"53.65\" r=\"5.42\"/><circle cx=\"309.41\" cy=\"61.67\" r=\"5.10\"/><circle cx=\"317.43\" cy=\"69.69\" r=\"4.80\"/><circle cx=\"325.46\" cy=\"77.72\" r=\"4.52\"/><circle cx=\"333.48\" cy=\"85.74\" r=\"4.28\"/><circle cx=\"341.50\" cy=\"93.76\" r=\"4.09\"/><circle cx=\"349.53\" cy=\"101.79\" r=\"3.96\"/><circle cx=\"357.55\" cy=\"109.81\" r=\"3.90\"/><circle cx=\"365.57\" cy=\"117.83\" r=\"3.91\"/><circle cx=\"373.60\" cy=\"125.86\" r=\"3.98\"/><circle cx=\"381.62\" cy=\"133.88\" r=\"4.12\"/><circle cx=\"389.65\" cy=\"141.90\" r=\"4.31\"/><circle cx=\"397.67\" cy=\"149.93\" r=\"4.54\"/><circle cx=\"405.69\" cy=\"157.95\" r=\"4.80\"/><circle cx=\"413.72\" cy=\"165.97\" r=\"5.06\"/><circle cx=\"421.74\" cy=\"174.00\" r=\"5.32\"/><circle cx=\"429.76\" cy=\"182.02\" r=\"5.55\"/><circle cx=\"437.79\" cy=\"190.05\" r=\"5.75\"/><circle cx=\"445.81\" cy=\"198.07\" r=\"5.90\"/><circle cx=\"453.83\" cy=\"206.09\" r=\"6.00\"/><circle cx=\"461.86\" cy=\"214.12\" r=\"6.03\"/><circle cx=\"469.88\" cy=\"222.14\" r=\"5.99\"/><circle cx=\"477.90\" cy=\"230.16\" r=\"5.84\"/><circle cx=\"485.93\" cy=\"238.19\" r=\"5.57\"/><circle cx=\"493.95\" cy=\"246.21\" r=\"5.10\"/><circle cx=\"501.97\" cy=\"254.23\" r=\"3.95\"/><circle cx=\"510.00\" cy=\"262.26\" r=\"0.71\"/><circle cx=\"237.20\" cy=\"5.50\" r=\"5.50\"/><circle cx=\"245.22\" cy=\"13.53\" r=\"6.94\"/><circle cx=\"253.25\" cy=\"21.55\" r=\"6.70\"/><circle cx=\"261.27\" cy=\"29.58\" r=\"6.40\"/><circle cx=\"269.29\" cy=\"37.60\" r=\"6.07\"/><circle cx=\"277.32\" cy=\"45.62\" r=\"5.71\"/><circle cx=\"285.34\" cy=\"53.65\" r=\"5.35\"/><circle cx=\"293.36\" cy=\"61.67\" r=\"4.98\"/><circle cx=\"301.39\" cy=\"69.69\" r=\"4.61\"/><circle cx=\"309.41\" cy=\"77.72\" r=\"4.26\"/><circle cx=\"317.43\" cy=\"85.74\" r=\"3.94\"/><circle cx=\"325.46\" cy=\"93.76\" r=\"3.65\"/><circle cx=\"333.48\" cy=\"101.79\" r=\"3.43\"/><circle cx=\"341.50\" cy=\"109.81\" r=\"3.28\"/><circle cx=\"349.53\" cy=\"117.83\" r=\"3.21\"/><circle cx=\"357.55\" cy=\"125.86\" r=\"3.22\"/><circle cx=\"365.57\" cy=\"133.88\" r=\"3.32\"/><circle cx=\"373.60\" cy=\"141.90\" r=\"3.51\"/><circle cx=\"381.62\" cy=\"149.93\" r=\"3.76\"/><circle cx=\"389.65\" cy=\"157.95\" r=\"4.06\"/><circle cx=\"397.67\" cy=\"165.97\" r=\"4.39\"/><circle cx=\"405.69\" cy=\"174.00\" r=\"4.73\"/><circle cx=\"413.72\" cy=\"182.02\" r=\"5.06\"/><circle cx=\"421.74\" cy=\"190.05\" r=\"5.37\"/><circle cx=\"429.76\" cy=\"198.07\" r=\"5.64\"/><circle cx=\"437.79\" cy=\"206.09\" r=\"5.86\"/><circle cx=\"445.81\" cy=\"214.12\" r=\"6.02\"/><circle cx=\"453.83\" cy=\"222.14\" r=\"6.11\"/><circle cx=\"461.86\" cy=\"230.16\" r=\"6.12\"/><circle cx=\"469.88\" cy=\"238.19\" r=\"6.05\"/><circle cx=\"477.90\" cy=\"246.21\" r=\"5.88\"/><circle cx=\"485.93\" cy=\"254.23\" r=\"5.58\"/><circle cx=\"493.95\" cy=\"262.26\" r=\"5.08\"/><circle cx=\"501.97\" cy=\"270.28\" r=\"4.00\"/><circle cx=\"510.00\" cy=\"278.30\" r=\"0.77\"/><circle cx=\"221.15\" cy=\"5.50\" r=\"4.99\"/><circle cx=\"229.18\" cy=\"13.53\" r=\"6.98\"/><circle cx=\"237.20\" cy=\"21.55\" r=\"6.76\"/><circle cx=\"245.22\" cy=\"29.58\" r=\"6.46\"/><circle cx=\"253.25\" cy=\"37.60\" r=\"6.12\"/><circle cx=\"261.27\" cy=\"45.62\" r=\"5.74\"/><circle cx=\"269.29\" cy=\"53.65\" r=\"5.35\"/><circle cx=\"277.32\" cy=\"61.67\" r=\"4.94\"/><circle cx=\"285.34\" cy=\"69.69\" r=\"4.52\"/><circle cx=\"293.36\" cy=\"77.72\" r=\"4.10\"/><circle cx=\"301.39\" cy=\"85.74\" r=\"3.69\"/><circle cx=\"309.41\" cy=\"93.76\" r=\"3.31\"/><circle cx=\"317.43\" cy=\"101.79\" r=\"2.97\"/><circle cx=\"325.46\" cy=\"109.81\" r=\"2.70\"/><circle cx=\"333.48\" cy=\"117.83\" r=\"2.51\"/><circle cx=\"341.50\" cy=\"125.86\" r=\"2.42\"/><circle cx=\"349.53\" cy=\"133.88\" r=\"2.44\"/><circle cx=\"357.55\" cy=\"141.90\" r=\"2.57\"/><circle cx=\"365.57\" cy=\"149.93\" r=\"2.81\"/><circle cx=\"373.60\" cy=\"157.95\" r=\"3.13\"/><circle cx=\"381.62\" cy=\"165.97\" r=\"3.51\"/><circle cx=\"389.65\" cy=\"174.00\" r=\"3.93\"/><circle cx=\"397.67\" cy=\"182.02\" r=\"4.36\"/><circle cx=\"405.69\" cy=\"190.05\" r=\"4.78\"/><circle cx=\"413.72\" cy=\"198.07\" r=\"5.17\"/><circle cx=\"421.74\" cy=\"206.09\" r=\"5.51\"/><circle cx=\"429.76\" cy=\"214.12\" r=\"5.80\"/><circle cx=\"437.79\" cy=\"222.14\" r=\"6.01\"/><circle cx=\"445.81\" cy=\"230.16\" r=\"6.16\"/><circle cx=\"453.83\" cy=\"238.19\" r=\"6.22\"/><circle cx=\"461.86\" cy=\"246.21\" r=\"6.21\"/><circle cx=\"469.88\" cy=\"254.23\" r=\"6.10\"/><circle cx=\"477.90\" cy=\"262.26\" r=\"5.89\"/><circle cx=\"485.93\" cy=\"270.28\" r=\"5.54\"/><circle cx=\"493.95\" cy=\"278.30\" r=\"4.97\"/><circle cx=\"501.97\" cy=\"286.33\" r=\"3.75\"/><circle cx=\"205.10\" cy=\"5.50\" r=\"3.41\"/><circle cx=\"213.13\" cy=\"13.53\" r=\"7.01\"/><circle cx=\"221.15\" cy=\"21.55\" r=\"6.83\"/><circle cx=\"229.18\" cy=\"29.58\" r=\"6.55\"/><circle cx=\"237.20\" cy=\"37.60\" r=\"6.21\"/><circle cx=\"245.22\" cy=\"45.62\" r=\"5.84\"/><circle cx=\"253.25\" cy=\"53.65\" r=\"5.43\"/><circle cx=\"261.27\" cy=\"61.67\" r=\"5.00\"/><circle cx=\"269.29\" cy=\"69.69\" r=\"4.55\"/><circle cx=\"277.32\" cy=\"77.72\" r=\"4.07\"/><circle cx=\"285.34\" cy=\"85.74\" r=\"3.59\"/><circle cx=\"293.36\" cy=\"93.76\" r=\"3.11\"/><circle cx=\"301.39\" cy=\"101.79\" r=\"2.65\"/><circle cx=\"309.41\" cy=\"109.81\" r=\"2.24\"/><circle cx=\"317.43\" cy=\"117.83\" r=\"1.89\"/><circle cx=\"325.46\" cy=\"125.86\" r=\"1.63\"/><circle cx=\"333.48\" cy=\"133.88\" r=\"1.51\"/><circle cx=\"341.50\" cy=\"141.90\" r=\"1.53\"/><circle cx=\"349.53\" cy=\"149.93\" r=\"1.69\"/><circle cx=\"357.55\" cy=\"157.95\" r=\"2.00\"/><circle cx=\"365.57\" cy=\"165.97\" r=\"2.40\"/><circle cx=\"373.60\" cy=\"174.00\" r=\"2.89\"/><circle cx=\"381.62\" cy=\"182.02\" r=\"3.41\"/><circle cx=\"389.65\" cy=\"190.05\" r=\"3.95\"/><circle cx=\"397.67\" cy=\"198.07\" r=\"4.47\"/><circle cx=\"405.69\" cy=\"206.09\" r=\"4.95\"/><circle cx=\"413.72\" cy=\"214.12\" r=\"5.37\"/><circle cx=\"421.74\" cy=\"222.14\" r=\"5.73\"/><circle cx=\"429.76\" cy=\"230.16\" r=\"6.00\"/><circle cx=\"437.79\" cy=\"238.19\" r=\"6.19\"/><circle cx=\"445.81\" cy=\"246.21\" r=\"6.30\"/><circle cx=\"453.83\" cy=\"254.23\" r=\"6.33\"/><circle cx=\"461.86\" cy=\"262.26\" r=\"6.27\"/><circle cx=\"469.88\" cy=\"270.28\" r=\"6.11\"/><circle cx=\"477.90\" cy=\"278.30\" r=\"5.85\"/><circle cx=\"485.93\" cy=\"286.33\" r=\"5.43\"/><circle cx=\"493.95\" cy=\"294.35\" r=\"4.76\"/><circle cx=\"501.97\" cy=\"302.37\" r=\"3.11\"/><circle cx=\"189.06\" cy=\"5.50\" r=\"1.28\"/><circle cx=\"197.08\" cy=\"13.53\" r=\"6.90\"/><circle cx=\"205.10\" cy=\"21.55\" r=\"6.92\"/><circle cx=\"213.13\" cy=\"29.58\" r=\"6.67\"/><circle cx=\"221.15\" cy=\"37.60\" r=\"6.35\"/><circle cx=\"229.18\" cy=\"45.62\" r=\"5.98\"/><circle cx=\"237.20\" cy=\"53.65\" r=\"5.58\"/><circle cx=\"245.22\" cy=\"61.67\" r=\"5.14\"/><circle cx=\"253.25\" cy=\"69.69\" r=\"4.67\"/><circle cx=\"261.27\" cy=\"77.72\" r=\"4.17\"/><circle cx=\"269.29\" cy=\"85.74\" r=\"3.64\"/><circle cx=\"277.32\" cy=\"93.76\" r=\"3.09\"/><circle cx=\"285.34\" cy=\"101.79\" r=\"2.52\"/><circle cx=\"293.36\" cy=\"109.81\" r=\"1.96\"/><circle cx=\"301.39\" cy=\"117.83\" r=\"1.42\"/><circle cx=\"309.41\" cy=\"125.86\" r=\"0.95\"/><circle cx=\"317.43\" cy=\"133.88\" r=\"0.58\"/><circle cx=\"341.50\" cy=\"157.95\" r=\"0.60\"/><circle cx=\"349.53\" cy=\"165.97\" r=\"0.99\"/><circle cx=\"357.55\" cy=\"174.00\" r=\"1.53\"/><circle cx=\"365.57\" cy=\"182.02\" r=\"2.15\"/><circle cx=\"373.60\" cy=\"190.05\" r=\"2.81\"/><circle cx=\"381.62\" cy=\"198.07\" r=\"3.48\"/><circle cx=\"389.65\" cy=\"206.09\" r=\"4.12\"/><circle cx=\"397.67\" cy=\"214.12\" r=\"4.71\"/><circle cx=\"405.69\" cy=\"222.14\" r=\"5.22\"/><circle cx=\"413.72\" cy=\"230.16\" r=\"5.65\"/><circle cx=\"421.74\" cy=\"238.19\" r=\"5.98\"/><circle cx=\"429.76\" cy=\"246.21\" r=\"6.23\"/><circle cx=\"437.79\" cy=\"254.23\" r=\"6.38\"/><circle cx=\"445.81\" cy=\"262.26\" r=\"6.44\"/><circle cx=\"453.83\" cy=\"270.28\" r=\"6.41\"/><circle cx=\"461.86\" cy=\"278.30\" r=\"6.29\"/><circle cx=\"469.88\" cy=\"286.33\" r=\"6.08\"/><circle cx=\"477.90\" cy=\"294.35\" r=\"5.74\"/><circle cx=\"485.93\" cy=\"302.37\" r=\"5.23\"/><circle cx=\"493.95\" cy=\"310.40\" r=\"4.41\"/><circle cx=\"501.97\" cy=\"318.42\" r=\"2.08\"/><circle cx=\"181.03\" cy=\"13.53\" r=\"5.58\"/><circle cx=\"189.06\" cy=\"21.55\" r=\"6.99\"/><circle cx=\"197.08\" cy=\"29.58\" r=\"6.79\"/><circle cx=\"205.10\" cy=\"37.60\" r=\"6.50\"/><circle cx=\"213.13\" cy=\"45.62\" r=\"6.16\"/><circle cx=\"221.15\" cy=\"53.65\" r=\"5.78\"/><circle cx=\"229.18\" cy=\"61.67\" r=\"5.35\"/><circle cx=\"237.20\" cy=\"69.69\" r=\"4.89\"/><circle cx=\"245.22\" cy=\"77.72\" r=\"4.38\"/><circle cx=\"253.25\" cy=\"85.74\" r=\"3.83\"/><circle cx=\"261.27\" cy=\"93.76\" r=\"3.23\"/><circle cx=\"269.29\" cy=\"101.79\" r=\"2.60\"/><circle cx=\"277.32\" cy=\"109.81\" r=\"1.92\"/><circle cx=\"285.34\" cy=\"117.83\" r=\"1.21\"/><circle cx=\"357.55\" cy=\"190.05\" r=\"1.21\"/><circle cx=\"365.57\" cy=\"198.07\" r=\"2.07\"/><circle cx=\"373.60\" cy=\"206.09\" r=\"2.92\"/><circle cx=\"381.62\" cy=\"214.12\" r=\"3.72\"/><circle cx=\"389.65\" cy=\"222.14\" r=\"4.44\"/><circle cx=\"397.67\" cy=\"230.16\" r=\"5.06\"/><circle cx=\"405.69\" cy=\"238.19\" r=\"5.57\"/><circle cx=\"413.72\" cy=\"246.21\" r=\"5.97\"/><circle cx=\"421.74\" cy=\"254.23\" r=\"6.26\"/><circle cx=\"429.76\" cy=\"262.26\" r=\"6.44\"/><circle cx=\"437.79\" cy=\"270.28\" r=\"6.53\"/><circle cx=\"445.81\" cy=\"278.30\" r=\"6.53\"/><circle cx=\"453.83\" cy=\"286.33\" r=\"6.44\"/><circle cx=\"461.86\" cy=\"294.35\" r=\"6.26\"/><circle cx=\"469.88\" cy=\"302.37\" r=\"5.97\"/><circle cx=\"477.90\" cy=\"310.40\" r=\"5.55\"/><circle cx=\"485.93\" cy=\"318.42\" r=\"4.93\"/><circle cx=\"493.95\" cy=\"326.44\" r=\"3.84\"/><circle cx=\"501.97\" cy=\"334.47\" r=\"0.82\"/><circle cx=\"164.99\" cy=\"13.53\" r=\"1.97\"/><circle cx=\"173.01\" cy=\"21.55\" r=\"6.99\"/><circle cx=\"181.03\" cy=\"29.58\" r=\"6.90\"/><circle cx=\"189.06\" cy=\"37.60\" r=\"6.66\"/><circle cx=\"197.08\" cy=\"45.62\" r=\"6.36\"/><circle cx=\"205.10\" cy=\"53.65\" r=\"6.00\"/><circle cx=\"213.13\" cy=\"61.67\" r=\"5.61\"/><circle cx=\"221.15\" cy=\"69.69\" r=\"5.16\"/><circle cx=\"229.18\" cy=\"77.72\" r=\"4.67\"/><circle cx=\"237.20\" cy=\"85.74\" r=\"4.13\"/><circle cx=\"245.22\" cy=\"93.76\" r=\"3.53\"/><circle cx=\"253.25\" cy=\"101.79\" r=\"2.87\"/><circle cx=\"261.27\" cy=\"109.81\" r=\"2.14\"/><circle cx=\"269.29\" cy=\"117.83\" r=\"1.33\"/><circle cx=\"357.55\" cy=\"206.09\" r=\"1.06\"/><circle cx=\"365.57\" cy=\"214.12\" r=\"2.20\"/><circle cx=\"373.60\" cy=\"222.14\" r=\"3.23\"/><circle cx=\"381.62\" cy=\"230.16\" r=\"4.13\"/><circle cx=\"389.65\" cy=\"238.19\" r=\"4.89\"/><circle cx=\"397.67\" cy=\"246.21\" r=\"5.49\"/><circle cx=\"405.69\" cy=\"254.23\" r=\"5.96\"/><circle cx=\"413.72\" cy=\"262.26\" r=\"6.29\"/><circle cx=\"421.74\" cy=\"270.28\" r=\"6.51\"/><circle cx=\"429.76\" cy=\"278.30\" r=\"6.62\"/><circle cx=\"437.79\" cy=\"286.33\" r=\"6.64\"/><circle cx=\"445.81\" cy=\"294.35\" r=\"6.57\"/><circle cx=\"453.83\" cy=\"302.37\" r=\"6.41\"/><circle cx=\"461.86\" cy=\"310.40\" r=\"6.16\"/><circle cx=\"469.88\" cy=\"318.42\" r=\"5.79\"/><circle cx=\"477.90\" cy=\"326.44\" r=\"5.27\"/><circle cx=\"485.93\" cy=\"334.47\" r=\"4.48\"/><circle cx=\"493.95\" cy=\"342.49\" r=\"2.70\"/><circle cx=\"156.96\" cy=\"21.55\" r=\"5.77\"/><circle cx=\"164.99\" cy=\"29.58\" r=\"6.96\"/><circle cx=\"173.01\" cy=\"37.60\" r=\"6.80\"/><circle cx=\"181.03\" cy=\"45.62\" r=\"6.55\"/><circle cx=\"189.06\" cy=\"53.65\" r=\"6.24\"/><circle cx=\"197.08\" cy=\"61.67\" r=\"5.87\"/><circle cx=\"205.10\" cy=\"69.69\" r=\"5.47\"/><circle cx=\"213.13\" cy=\"77.72\" r=\"5.01\"/><circle cx=\"221.15\" cy=\"85.74\" r=\"4.50\"/><circle cx=\"229.18\" cy=\"93.76\" r=\"3.94\"/><circle cx=\"237.20\" cy=\"101.79\" r=\"3.30\"/><circle cx=\"245.22\" cy=\"109.81\" r=\"2.57\"/><circle cx=\"253.25\" cy=\"117.83\" r=\"1.74\"/><circle cx=\"261.27\" cy=\"125.86\" r=\"0.76\"/><circle cx=\"357.55\" cy=\"222.14\" r=\"1.07\"/><circle cx=\"365.57\" cy=\"230.16\" r=\"2.55\"/><circle cx=\"373.60\" cy=\"238.19\" r=\"3.73\"/><circle cx=\"381.62\" cy=\"246.21\" r=\"4.68\"/><circle cx=\"389.65\" cy=\"254.23\" r=\"5.41\"/><circle cx=\"397.67\" cy=\"262.26\" r=\"5.95\"/><circle cx=\"405.69\" cy=\"270.28\" r=\"6.33\"/><circle cx=\"413.72\" cy=\"278.30\" r=\"6.58\"/><circle cx=\"421.74\" cy=\"286.33\" r=\"6.71\"/><circle cx=\"429.76\" cy=\"294.35\" r=\"6.74\"/><circle cx=\"437.79\" cy=\"302.37\" r=\"6.68\"/><circle cx=\"445.81\" cy=\"310.40\" r=\"6.54\"/><circle cx=\"453.83\" cy=\"318.42\" r=\"6.30\"/><circle cx=\"461.86\" cy=\"326.44\" r=\"5.97\"/><circle cx=\"469.88\" cy=\"334.47\" r=\"5.51\"/><circle cx=\"477.90\" cy=\"342.49\" r=\"4.85\"/><circle cx=\"485.93\" cy=\"350.51\" r=\"3.78\"/><circle cx=\"493.95\" cy=\"358.54\" r=\"0.92\"/><circle cx=\"140.92\" cy=\"21.55\" r=\"0.98\"/><circle cx=\"148.94\" cy=\"29.58\" r=\"6.86\"/><circle cx=\"156.96\" cy=\"37.60\" r=\"6.91\"/><circle cx=\"164.99\" cy=\"45.62\" r=\"6.72\"/><circle cx=\"173.01\" cy=\"53.65\" r=\"6.46\"/><circle cx=\"181.03\" cy=\"61.67\" r=\"6.14\"/><circle cx=\"189.06\" cy=\"69.69\" r=\"5.78\"/><circle cx=\"197.08\" cy=\"77.72\" r=\"5.37\"/><circle cx=\"205.10\" cy=\"85.74\" r=\"4.91\"/><circle cx=\"213.13\" cy=\"93.76\" r=\"4.39\"/><circle cx=\"221.15\" cy=\"101.79\" r=\"3.80\"/><circle cx=\"229.18\" cy=\"109.81\" r=\"3.14\"/><circle cx=\"237.20\" cy=\"117.83\" r=\"2.36\"/><circle cx=\"245.22\" cy=\"125.86\" r=\"1.43\"/><circle cx=\"357.55\" cy=\"238.19\" r=\"1.30\"/><circle cx=\"365.57\" cy=\"246.21\" r=\"3.16\"/><circle cx=\"373.60\" cy=\"254.23\" r=\"4.42\"/><circle cx=\"381.62\" cy=\"262.26\" r=\"5.32\"/><circle cx=\"389.65\" cy=\"270.28\" r=\"5.95\"/><circle cx=\"397.67\" cy=\"278.30\" r=\"6.38\"/><circle cx=\"405.69\" cy=\"286.33\" r=\"6.64\"/><circle cx=\"413.72\" cy=\"294.35\" r=\"6.79\"/><circle cx=\"421.74\" cy=\"302.37\" r=\"6.82\"/><circle cx=\"429.76\" cy=\"310.40\" r=\"6.77\"/><circle cx=\"437.79\" cy=\"318.42\" r=\"6.64\"/><circle cx=\"445.81\" cy=\"326.44\" r=\"6.42\"/><circle cx=\"453.83\" cy=\"334.47\" r=\"6.11\"/><circle cx=\"461.86\" cy=\"342.49\" r=\"5.68\"/><circle cx=\"469.88\" cy=\"350.51\" r=\"5.11\"/><circle cx=\"477.90\" cy=\"358.54\" r=\"4.25\"/><circle cx=\"485.93\" cy=\"366.56\" r=\"2.34\"/><circle cx=\"132.89\" cy=\"29.58\" r=\"3.80\"/><circle cx=\"140.92\" cy=\"37.60\" r=\"6.92\"/><circle cx=\"148.94\" cy=\"45.62\" r=\"6.84\"/><circle cx=\"156.96\" cy=\"53.65\" r=\"6.65\"/><circle cx=\"164.99\" cy=\"61.67\" r=\"6.38\"/><circle cx=\"173.01\" cy=\"69.69\" r=\"6.07\"/><circle cx=\"181.03\" cy=\"77.72\" r=\"5.71\"/><circle cx=\"189.06\" cy=\"85.74\" r=\"5.31\"/><circle cx=\"197.08\" cy=\"93.76\" r=\"4.85\"/><circle cx=\"205.10\" cy=\"101.79\" r=\"4.34\"/><circle cx=\"213.13\" cy=\"109.81\" r=\"3.74\"/><circle cx=\"221.15\" cy=\"117.83\" r=\"3.06\"/><circle cx=\"229.18\" cy=\"125.86\" r=\"2.25\"/><circle cx=\"237.20\" cy=\"133.88\" r=\"1.25\"/><circle cx=\"357.55\" cy=\"254.23\" r=\"2.03\"/><circle cx=\"365.57\" cy=\"262.26\" r=\"4.06\"/><circle cx=\"373.60\" cy=\"270.28\" r=\"5.21\"/><circle cx=\"381.62\" cy=\"278.30\" r=\"5.95\"/><circle cx=\"389.65\" cy=\"286.33\" r=\"6.42\"/><circle cx=\"397.67\" cy=\"294.35\" r=\"6.71\"/><circle cx=\"405.69\" cy=\"302.37\" r=\"6.86\"/><circle cx=\"413.72\" cy=\"310.40\" r=\"6.90\"/><circle cx=\"421.74\" cy=\"318.42\" r=\"6.85\"/><circle cx=\"429.76\" cy=\"326.44\" r=\"6.72\"/><circle cx=\"437.79\" cy=\"334.47\" r=\"6.51\"/><circle cx=\"445.81\" cy=\"342.49\" r=\"6.21\"/><circle cx=\"453.83\" cy=\"350.51\" r=\"5.81\"/><circle cx=\"461.86\" cy=\"358.54\" r=\"5.28\"/><circle cx=\"469.88\" cy=\"366.56\" r=\"4.54\"/><circle cx=\"477.90\" cy=\"374.59\" r=\"3.28\"/><circle cx=\"124.87\" cy=\"37.60\" r=\"5.82\"/><circle cx=\"132.89\" cy=\"45.62\" r=\"6.89\"/><circle cx=\"140.92\" cy=\"53.65\" r=\"6.79\"/><circle cx=\"148.94\" cy=\"61.67\" r=\"6.59\"/><circle cx=\"156.96\" cy=\"69.69\" r=\"6.33\"/><circle cx=\"164.99\" cy=\"77.72\" r=\"6.03\"/><circle cx=\"173.01\" cy=\"85.74\" r=\"5.68\"/><circle cx=\"181.03\" cy=\"93.76\" r=\"5.29\"/><circle cx=\"189.06\" cy=\"101.79\" r=\"4.84\"/><circle cx=\"197.08\" cy=\"109.81\" r=\"4.34\"/><circle cx=\"205.10\" cy=\"117.83\" r=\"3.76\"/><circle cx=\"213.13\" cy=\"125.86\" r=\"3.08\"/><circle cx=\"221.15\" cy=\"133.88\" r=\"2.26\"/><circle cx=\"229.18\" cy=\"141.90\" r=\"1.22\"/><circle cx=\"357.55\" cy=\"270.28\" r=\"3.47\"/><circle cx=\"365.57\" cy=\"278.30\" r=\"5.10\"/><circle cx=\"373.60\" cy=\"286.33\" r=\"5.97\"/><circle cx=\"381.62\" cy=\"294.35\" r=\"6.48\"/><circle cx=\"389.65\" cy=\"302.37\" r=\"6.77\"/><circle cx=\"397.67\" cy=\"310.40\" r=\"6.92\"/><circle cx=\"405.69\" cy=\"318.42\" r=\"6.96\"/><circle cx=\"413.72\" cy=\"326.44\" r=\"6.90\"/><circle cx=\"421.74\" cy=\"334.47\" r=\"6.77\"/><circle cx=\"429.76\" cy=\"342.49\" r=\"6.57\"/><circle cx=\"437.79\" cy=\"350.51\" r=\"6.28\"/><circle cx=\"445.81\" cy=\"358.54\" r=\"5.90\"/><circle cx=\"453.83\" cy=\"366.56\" r=\"5.41\"/><circle cx=\"461.86\" cy=\"374.59\" r=\"4.73\"/><circle cx=\"469.88\" cy=\"382.61\" r=\"3.70\"/><circle cx=\"477.90\" cy=\"390.63\" r=\"1.05\"/><circle cx=\"108.82\" cy=\"37.60\" r=\"0.51\"/><circle cx=\"116.85\" cy=\"45.62\" r=\"6.60\"/><circle cx=\"124.87\" cy=\"53.65\" r=\"6.84\"/><circle cx=\"132.89\" cy=\"61.67\" r=\"6.74\"/><circle cx=\"140.92\" cy=\"69.69\" r=\"6.55\"/><circle cx=\"148.94\" cy=\"77.72\" r=\"6.30\"/><circle cx=\"156.96\" cy=\"85.74\" r=\"6.01\"/><circle cx=\"164.99\" cy=\"93.76\" r=\"5.68\"/><circle cx=\"173.01\" cy=\"101.79\" r=\"5.30\"/><circle cx=\"181.03\" cy=\"109.81\" r=\"4.88\"/><circle cx=\"189.06\" cy=\"117.83\" r=\"4.40\"/><circle cx=\"197.08\" cy=\"125.86\" r=\"3.84\"/><circle cx=\"205.10\" cy=\"133.88\" r=\"3.18\"/><circle cx=\"213.13\" cy=\"141.90\" r=\"2.39\"/><circle cx=\"221.15\" cy=\"149.93\" r=\"1.37\"/><circle cx=\"349.53\" cy=\"278.30\" r=\"2.10\"/><circle cx=\"357.55\" cy=\"286.33\" r=\"5.00\"/><circle cx=\"365.57\" cy=\"294.35\" r=\"6.01\"/><circle cx=\"373.60\" cy=\"302.37\" r=\"6.54\"/><circle cx=\"381.62\" cy=\"310.40\" r=\"6.83\"/><circle cx=\"389.65\" cy=\"318.42\" r=\"6.97\"/><circle cx=\"397.67\" cy=\"326.44\" r=\"7.00\"/><circle cx=\"405.69\" cy=\"334.47\" r=\"6.94\"/><circle cx=\"413.72\" cy=\"342.49\" r=\"6.81\"/><circle cx=\"421.74\" cy=\"350.51\" r=\"6.60\"/><circle cx=\"429.76\" cy=\"358.54\" r=\"6.32\"/><circle cx=\"437.79\" cy=\"366.56\" r=\"5.96\"/><circle cx=\"445.81\" cy=\"374.59\" r=\"5.48\"/><circle cx=\"453.83\" cy=\"382.61\" r=\"4.85\"/><circle cx=\"461.86\" cy=\"390.63\" r=\"3.94\"/><circle cx=\"469.88\" cy=\"398.66\" r=\"2.00\"/><circle cx=\"100.80\" cy=\"45.62\" r=\"1.46\"/><circle cx=\"108.82\" cy=\"53.65\" r=\"6.72\"/><circle cx=\"116.85\" cy=\"61.67\" r=\"6.80\"/><circle cx=\"124.87\" cy=\"69.69\" r=\"6.70\"/><circle cx=\"132.89\" cy=\"77.72\" r=\"6.52\"/><circle cx=\"140.92\" cy=\"85.74\" r=\"6.29\"/><circle cx=\"148.94\" cy=\"93.76\" r=\"6.02\"/><circle cx=\"156.96\" cy=\"101.79\" r=\"5.70\"/><circle cx=\"164.99\" cy=\"109.81\" r=\"5.35\"/><circle cx=\"173.01\" cy=\"117.83\" r=\"4.95\"/><circle cx=\"181.03\" cy=\"125.86\" r=\"4.50\"/><circle cx=\"189.06\" cy=\"133.88\" r=\"3.98\"/><circle cx=\"197.08\" cy=\"141.90\" r=\"3.37\"/><circle cx=\"205.10\" cy=\"149.93\" r=\"2.63\"/><circle cx=\"213.13\" cy=\"157.95\" r=\"1.69\"/><circle cx=\"341.50\" cy=\"286.33\" r=\"0.90\"/><circle cx=\"349.53\" cy=\"294.35\" r=\"4.95\"/><circle cx=\"357.55\" cy=\"302.37\" r=\"6.09\"/><circle cx=\"365.57\" cy=\"310.40\" r=\"6.61\"/><circle cx=\"373.60\" cy=\"318.42\" r=\"6.88\"/><circle cx=\"381.62\" cy=\"326.44\" r=\"7.00\"/><circle cx=\"389.65\" cy=\"334.47\" r=\"7.02\"/><circle cx=\"397.67\" cy=\"342.49\" r=\"6.96\"/><circle cx=\"405.69\" cy=\"350.51\" r=\"6.82\"/><circle cx=\"413.72\" cy=\"358.54\" r=\"6.61\"/><circle cx=\"421.74\" cy=\"366.56\" r=\"6.34\"/><circle cx=\"429.76\" cy=\"374.59\" r=\"5.98\"/><circle cx=\"437.79\" cy=\"382.61\" r=\"5.52\"/><circle cx=\"445.81\" cy=\"390.63\" r=\"4.92\"/><circle cx=\"453.83\" cy=\"398.66\" r=\"4.08\"/><circle cx=\"461.86\" cy=\"406.68\" r=\"2.55\"/><circle cx=\"92.78\" cy=\"53.65\" r=\"2.42\"/><circle cx=\"100.80\" cy=\"61.67\" r=\"6.69\"/><circle cx=\"108.82\" cy=\"69.69\" r=\"6.76\"/><circle cx=\"116.85\" cy=\"77.72\" r=\"6.66\"/><circle cx=\"124.87\" cy=\"85.74\" r=\"6.50\"/><circle cx=\"132.89\" cy=\"93.76\" r=\"6.29\"/><circle cx=\"140.92\" cy=\"101.79\" r=\"6.04\"/><circle cx=\"148.94\" cy=\"109.81\" r=\"5.75\"/><circle cx=\"156.96\" cy=\"117.83\" r=\"5.42\"/><circle cx=\"164.99\" cy=\"125.86\" r=\"5.06\"/><circle cx=\"173.01\" cy=\"133.88\" r=\"4.65\"/><circle cx=\"181.03\" cy=\"141.90\" r=\"4.18\"/><circle cx=\"189.06\" cy=\"149.93\" r=\"3.63\"/><circle cx=\"197.08\" cy=\"157.95\" r=\"2.97\"/><circle cx=\"205.10\" cy=\"165.97\" r=\"2.13\"/><circle cx=\"213.13\" cy=\"174.00\" r=\"0.96\"/><circle cx=\"341.50\" cy=\"302.37\" r=\"5.06\"/><circle cx=\"349.53\" cy=\"310.40\" r=\"6.21\"/><circle cx=\"357.55\" cy=\"318.42\" r=\"6.69\"/><circle cx=\"365.57\" cy=\"326.44\" r=\"6.92\"/><circle cx=\"373.60\" cy=\"334.47\" r=\"7.02\"/><circle cx=\"381.62\" cy=\"342.49\" r=\"7.02\"/><circle cx=\"389.65\" cy=\"350.51\" r=\"6.95\"/><circle cx=\"397.67\" cy=\"358.54\" r=\"6.81\"/><circle cx=\"405.69\" cy=\"366.56\" r=\"6.60\"/><circle cx=\"413.72\" cy=\"374.59\" r=\"6.32\"/><circle cx=\"421.74\" cy=\"382.61\" r=\"5.97\"/><circle cx=\"429.76\" cy=\"390.63\" r=\"5.53\"/><circle cx=\"437.79\" cy=\"398.66\" r=\"4.95\"/><circle cx=\"445.81\" cy=\"406.68\" r=\"4.15\"/><circle cx=\"453.83\" cy=\"414.70\" r=\"2.84\"/><circle cx=\"84.75\" cy=\"61.67\" r=\"3.17\"/><circle cx=\"92.78\" cy=\"69.69\" r=\"6.64\"/><circle cx=\"100.80\" cy=\"77.72\" r=\"6.71\"/><circle cx=\"108.82\" cy=\"85.74\" r=\"6.63\"/><circle cx=\"116.85\" cy=\"93.76\" r=\"6.49\"/><circle cx=\"124.87\" cy=\"101.79\" r=\"6.30\"/><circle cx=\"132.89\" cy=\"109.81\" r=\"6.07\"/><circle cx=\"140.92\" cy=\"117.83\" r=\"5.81\"/><circle cx=\"148.94\" cy=\"125.86\" r=\"5.51\"/><circle cx=\"156.96\" cy=\"133.88\" r=\"5.19\"/><circle cx=\"164.99\" cy=\"141.90\" r=\"4.82\"/><circle cx=\"173.01\" cy=\"149.93\" r=\"4.40\"/><circle cx=\"181.03\" cy=\"157.95\" r=\"3.92\"/><circle cx=\"189.06\" cy=\"165.97\" r=\"3.35\"/><circle cx=\"197.08\" cy=\"174.00\" r=\"2.66\"/><circle cx=\"205.10\" cy=\"182.02\" r=\"1.73\"/><circle cx=\"325.46\" cy=\"302.37\" r=\"0.71\"/><circle cx=\"333.48\" cy=\"310.40\" r=\"5.44\"/><circle cx=\"341.50\" cy=\"318.42\" r=\"6.35\"/><circle cx=\"349.53\" cy=\"326.44\" r=\"6.75\"/><circle cx=\"357.55\" cy=\"334.47\" r=\"6.94\"/><circle cx=\"365.57\" cy=\"342.49\" r=\"7.02\"/><circle cx=\"373.60\" cy=\"350.51\" r=\"7.00\"/><circle cx=\"381.62\" cy=\"358.54\" r=\"6.92\"/><circle cx=\"389.65\" cy=\"366.56\" r=\"6.77\"/><circle cx=\"397.67\" cy=\"374.59\" r=\"6.56\"/><circle cx=\"405.69\" cy=\"382.61\" r=\"6.29\"/><circle cx=\"413.72\" cy=\"390.63\" r=\"5.94\"/><circle cx=\"421.74\" cy=\"398.66\" r=\"5.49\"/><circle cx=\"429.76\" cy=\"406.68\" r=\"4.93\"/><circle cx=\"437.79\" cy=\"414.70\" r=\"4.16\"/><circle cx=\"445.81\" cy=\"422.73\" r=\"2.96\"/><circle cx=\"76.73\" cy=\"69.69\" r=\"3.46\"/><circle cx=\"84.75\" cy=\"77.72\" r=\"6.58\"/><circle cx=\"92.78\" cy=\"85.74\" r=\"6.66\"/><circle cx=\"100.80\" cy=\"93.76\" r=\"6.60\"/><circle cx=\"108.82\" cy=\"101.79\" r=\"6.48\"/><circle cx=\"116.85\" cy=\"109.81\" r=\"6.31\"/><circle cx=\"124.87\" cy=\"117.83\" r=\"6.11\"/><circle cx=\"132.89\" cy=\"125.86\" r=\"5.88\"/><circle cx=\"140.92\" cy=\"133.88\" r=\"5.61\"/><circle cx=\"148.94\" cy=\"141.90\" r=\"5.32\"/><circle cx=\"156.96\" cy=\"149.93\" r=\"5.00\"/><circle cx=\"164.99\" cy=\"157.95\" r=\"4.64\"/><circle cx=\"173.01\" cy=\"165.97\" r=\"4.23\"/><circle cx=\"181.03\" cy=\"174.00\" r=\"3.76\"/><circle cx=\"189.06\" cy=\"182.02\" r=\"3.20\"/><circle cx=\"197.08\" cy=\"190.05\" r=\"2.50\"/><circle cx=\"205.10\" cy=\"198.07\" r=\"1.50\"/><circle cx=\"317.43\" cy=\"310.40\" r=\"2.27\"/><circle cx=\"325.46\" cy=\"318.42\" r=\"5.86\"/><circle cx=\"333.48\" cy=\"326.44\" r=\"6.49\"/><circle cx=\"341.50\" cy=\"334.47\" r=\"6.79\"/><circle cx=\"349.53\" cy=\"342.49\" r=\"6.94\"/><circle cx=\"357.55\" cy=\"350.51\" r=\"6.99\"/><circle cx=\"365.57\" cy=\"358.54\" r=\"6.96\"/><circle cx=\"373.60\" cy=\"366.56\" r=\"6.86\"/><circle cx=\"381.62\" cy=\"374.59\" r=\"6.71\"/><circle cx=\"389.65\" cy=\"382.61\" r=\"6.50\"/><circle cx=\"397.67\" cy=\"390.63\" r=\"6.22\"/><circle cx=\"405.69\" cy=\"398.66\" r=\"5.87\"/><circle cx=\"413.72\" cy=\"406.68\" r=\"5.43\"/><circle cx=\"421.74\" cy=\"414.70\" r=\"4.87\"/><circle cx=\"429.76\" cy=\"422.73\" r=\"4.12\"/><circle cx=\"437.79\" cy=\"430.75\" r=\"2.97\"/><circle cx=\"68.71\" cy=\"77.72\" r=\"3.34\"/><circle cx=\"76.73\" cy=\"85.74\" r=\"6.50\"/><circle cx=\"84.75\" cy=\"93.76\" r=\"6.61\"/><circle cx=\"92.78\" cy=\"101.79\" r=\"6.57\"/><circle cx=\"100.80\" cy=\"109.81\" r=\"6.47\"/><circle cx=\"108.82\" cy=\"117.83\" r=\"6.33\"/><circle cx=\"116.85\" cy=\"125.86\" r=\"6.15\"/><circle cx=\"124.87\" cy=\"133.88\" r=\"5.95\"/><circle cx=\"132.89\" cy=\"141.90\" r=\"5.72\"/><circle cx=\"140.92\" cy=\"149.93\" r=\"5.47\"/><circle cx=\"148.94\" cy=\"157.95\" r=\"5.19\"/><circle cx=\"156.96\" cy=\"165.97\" r=\"4.88\"/><circle cx=\"164.99\" cy=\"174.00\" r=\"4.54\"/><circle cx=\"173.01\" cy=\"182.02\" r=\"4.16\"/><circle cx=\"181.03\" cy=\"190.05\" r=\"3.72\"/><circle cx=\"189.06\" cy=\"198.07\" r=\"3.21\"/><circle cx=\"197.08\" cy=\"206.09\" r=\"2.55\"/><circle cx=\"205.10\" cy=\"214.12\" r=\"1.58\"/><circle cx=\"309.41\" cy=\"318.42\" r=\"5.03\"/><circle cx=\"317.43\" cy=\"326.44\" r=\"6.18\"/><circle cx=\"325.46\" cy=\"334.47\" r=\"6.59\"/><circle cx=\"333.48\" cy=\"342.49\" r=\"6.81\"/><circle cx=\"341.50\" cy=\"350.51\" r=\"6.91\"/><circle cx=\"349.53\" cy=\"358.54\" r=\"6.93\"/><circle cx=\"357.55\" cy=\"366.56\" r=\"6.89\"/><circle cx=\"365.57\" cy=\"374.59\" r=\"6.79\"/><circle cx=\"373.60\" cy=\"382.61\" r=\"6.63\"/><circle cx=\"381.62\" cy=\"390.63\" r=\"6.41\"/><circle cx=\"389.65\" cy=\"398.66\" r=\"6.13\"/><circle cx=\"397.67\" cy=\"406.68\" r=\"5.78\"/><circle cx=\"405.69\" cy=\"414.70\" r=\"5.34\"/><circle cx=\"413.72\" cy=\"422.73\" r=\"4.79\"/><circle cx=\"421.74\" cy=\"430.75\" r=\"4.04\"/><circle cx=\"429.76\" cy=\"438.77\" r=\"2.90\"/><circle cx=\"60.68\" cy=\"85.74\" r=\"2.89\"/><circle cx=\"68.71\" cy=\"93.76\" r=\"6.40\"/><circle cx=\"76.73\" cy=\"101.79\" r=\"6.55\"/><circle cx=\"84.75\" cy=\"109.81\" r=\"6.54\"/><circle cx=\"92.78\" cy=\"117.83\" r=\"6.46\"/><circle cx=\"100.80\" cy=\"125.86\" r=\"6.34\"/><circle cx=\"108.82\" cy=\"133.88\" r=\"6.19\"/><circle cx=\"116.85\" cy=\"141.90\" r=\"6.02\"/><circle cx=\"124.87\" cy=\"149.93\" r=\"5.82\"/><circle cx=\"132.89\" cy=\"157.95\" r=\"5.60\"/><circle cx=\"140.92\" cy=\"165.97\" r=\"5.37\"/><circle cx=\"148.94\" cy=\"174.00\" r=\"5.11\"/><circle cx=\"156.96\" cy=\"182.02\" r=\"4.83\"/><circle cx=\"164.99\" cy=\"190.05\" r=\"4.53\"/><circle cx=\"173.01\" cy=\"198.07\" r=\"4.19\"/><circle cx=\"181.03\" cy=\"206.09\" r=\"3.82\"/><circle cx=\"189.06\" cy=\"214.12\" r=\"3.39\"/><circle cx=\"197.08\" cy=\"222.14\" r=\"2.86\"/><circle cx=\"205.10\" cy=\"230.16\" r=\"2.10\"/><circle cx=\"213.13\" cy=\"238.19\" r=\"0.67\"/><circle cx=\"293.36\" cy=\"318.42\" r=\"4.29\"/><circle cx=\"301.39\" cy=\"326.44\" r=\"5.90\"/><circle cx=\"309.41\" cy=\"334.47\" r=\"6.37\"/><circle cx=\"317.43\" cy=\"342.49\" r=\"6.64\"/><circle cx=\"325.46\" cy=\"350.51\" r=\"6.79\"/><circle cx=\"333.48\" cy=\"358.54\" r=\"6.86\"/><circle cx=\"341.50\" cy=\"366.56\" r=\"6.86\"/><circle cx=\"349.53\" cy=\"374.59\" r=\"6.80\"/><circle cx=\"357.55\" cy=\"382.61\" r=\"6.69\"/><circle cx=\"365.57\" cy=\"390.63\" r=\"6.52\"/><circle cx=\"373.60\" cy=\"398.66\" r=\"6.30\"/><circle cx=\"381.62\" cy=\"406.68\" r=\"6.02\"/><circle cx=\"389.65\" cy=\"414.70\" r=\"5.67\"/><circle cx=\"397.67\" cy=\"422.73\" r=\"5.22\"/><circle cx=\"405.69\" cy=\"430.75\" r=\"4.66\"/><circle cx=\"413.72\" cy=\"438.77\" r=\"3.91\"/><circle cx=\"421.74\" cy=\"446.80\" r=\"2.75\"/><circle cx=\"52.66\" cy=\"93.76\" r=\"2.06\"/><circle cx=\"60.68\" cy=\"101.79\" r=\"6.26\"/><circle cx=\"68.71\" cy=\"109.81\" r=\"6.47\"/><circle cx=\"76.73\" cy=\"117.83\" r=\"6.50\"/><circle cx=\"84.75\" cy=\"125.86\" r=\"6.45\"/><circle cx=\"92.78\" cy=\"133.88\" r=\"6.35\"/><circle cx=\"100.80\" cy=\"141.90\" r=\"6.23\"/><circle cx=\"108.82\" cy=\"149.93\" r=\"6.08\"/><circle cx=\"116.85\" cy=\"157.95\" r=\"5.92\"/><circle cx=\"124.87\" cy=\"165.97\" r=\"5.73\"/><circle cx=\"132.89\" cy=\"174.00\" r=\"5.53\"/><circle cx=\"140.92\" cy=\"182.02\" r=\"5.32\"/><circle cx=\"148.94\" cy=\"190.05\" r=\"5.10\"/><circle cx=\"156.96\" cy=\"198.07\" r=\"4.86\"/><circle cx=\"164.99\" cy=\"206.09\" r=\"4.60\"/><circle cx=\"173.01\" cy=\"214.12\" r=\"4.34\"/><circle cx=\"181.03\" cy=\"222.14\" r=\"4.05\"/><circle cx=\"189.06\" cy=\"230.16\" r=\"3.74\"/><circle cx=\"197.08\" cy=\"238.19\" r=\"3.38\"/><circle cx=\"205.10\" cy=\"246.21\" r=\"2.96\"/><circle cx=\"213.13\" cy=\"254.23\" r=\"2.23\"/><circle cx=\"221.15\" cy=\"262.26\" r=\"1.02\"/><circle cx=\"269.29\" cy=\"310.40\" r=\"2.29\"/><circle cx=\"277.32\" cy=\"318.42\" r=\"4.89\"/><circle cx=\"285.34\" cy=\"326.44\" r=\"5.74\"/><circle cx=\"293.36\" cy=\"334.47\" r=\"6.17\"/><circle cx=\"301.39\" cy=\"342.49\" r=\"6.46\"/><circle cx=\"309.41\" cy=\"350.51\" r=\"6.64\"/><circle cx=\"317.43\" cy=\"358.54\" r=\"6.75\"/><circle cx=\"325.46\" cy=\"366.56\" r=\"6.79\"/><circle cx=\"333.48\" cy=\"374.59\" r=\"6.77\"/><circle cx=\"341.50\" cy=\"382.61\" r=\"6.70\"/><circle cx=\"349.53\" cy=\"390.63\" r=\"6.57\"/><circle cx=\"357.55\" cy=\"398.66\" r=\"6.40\"/><circle cx=\"365.57\" cy=\"406.68\" r=\"6.17\"/><circle cx=\"373.60\" cy=\"414.70\" r=\"5.88\"/><circle cx=\"381.62\" cy=\"422.73\" r=\"5.52\"/><circle cx=\"389.65\" cy=\"430.75\" r=\"5.08\"/><circle cx=\"397.67\" cy=\"438.77\" r=\"4.50\"/><circle cx=\"405.69\" cy=\"446.80\" r=\"3.73\"/><circle cx=\"413.72\" cy=\"454.82\" r=\"2.54\"/><circle cx=\"44.63\" cy=\"101.79\" r=\"1.07\"/><circle cx=\"52.66\" cy=\"109.81\" r=\"6.05\"/><circle cx=\"60.68\" cy=\"117.83\" r=\"6.38\"/><circle cx=\"68.71\" cy=\"125.86\" r=\"6.44\"/><circle cx=\"76.73\" cy=\"133.88\" r=\"6.42\"/><circle cx=\"84.75\" cy=\"141.90\" r=\"6.35\"/><circle cx=\"92.78\" cy=\"149.93\" r=\"6.25\"/><circle cx=\"100.80\" cy=\"157.95\" r=\"6.13\"/><circle cx=\"108.82\" cy=\"165.97\" r=\"6.00\"/><circle cx=\"116.85\" cy=\"174.00\" r=\"5.84\"/><circle cx=\"124.87\" cy=\"182.02\" r=\"5.68\"/><circle cx=\"132.89\" cy=\"190.05\" r=\"5.51\"/><circle cx=\"140.92\" cy=\"198.07\" r=\"5.33\"/><circle cx=\"148.94\" cy=\"206.09\" r=\"5.14\"/><circle cx=\"156.96\" cy=\"214.12\" r=\"4.95\"/><circle cx=\"164.99\" cy=\"222.14\" r=\"4.76\"/><circle cx=\"173.01\" cy=\"230.16\" r=\"4.56\"/><circle cx=\"181.03\" cy=\"238.19\" r=\"4.37\"/><circle cx=\"189.06\" cy=\"246.21\" r=\"4.18\"/><circle cx=\"197.08\" cy=\"254.23\" r=\"4.01\"/><circle cx=\"205.10\" cy=\"262.26\" r=\"3.85\"/><circle cx=\"213.13\" cy=\"270.28\" r=\"3.73\"/><circle cx=\"221.15\" cy=\"278.30\" r=\"3.65\"/><circle cx=\"229.18\" cy=\"286.33\" r=\"3.57\"/><circle cx=\"237.20\" cy=\"294.35\" r=\"3.71\"/><circle cx=\"245.22\" cy=\"302.37\" r=\"4.15\"/><circle cx=\"253.25\" cy=\"310.40\" r=\"4.78\"/><circle cx=\"261.27\" cy=\"318.42\" r=\"5.28\"/><circle cx=\"269.29\" cy=\"326.44\" r=\"5.70\"/><circle cx=\"277.32\" cy=\"334.47\" r=\"6.04\"/><circle cx=\"285.34\" cy=\"342.49\" r=\"6.30\"/><circle cx=\"293.36\" cy=\"350.51\" r=\"6.49\"/><circle cx=\"301.39\" cy=\"358.54\" r=\"6.62\"/><circle cx=\"309.41\" cy=\"366.56\" r=\"6.68\"/><circle cx=\"317.43\" cy=\"374.59\" r=\"6.70\"/><circle cx=\"325.46\" cy=\"382.61\" r=\"6.66\"/><circle cx=\"333.48\" cy=\"390.63\" r=\"6.57\"/><circle cx=\"341.50\" cy=\"398.66\" r=\"6.44\"/><circle cx=\"349.53\" cy=\"406.68\" r=\"6.26\"/><circle cx=\"357.55\" cy=\"414.70\" r=\"6.02\"/><circle cx=\"365.57\" cy=\"422.73\" r=\"5.73\"/><circle cx=\"373.60\" cy=\"430.75\" r=\"5.36\"/><circle cx=\"381.62\" cy=\"438.77\" r=\"4.90\"/><circle cx=\"389.65\" cy=\"446.80\" r=\"4.31\"/><circle cx=\"397.67\" cy=\"454.82\" r=\"3.51\"/><circle cx=\"405.69\" cy=\"462.84\" r=\"2.22\"/><circle cx=\"44.63\" cy=\"117.83\" r=\"5.65\"/><circle cx=\"52.66\" cy=\"125.86\" r=\"6.25\"/><circle cx=\"60.68\" cy=\"133.88\" r=\"6.36\"/><circle cx=\"68.71\" cy=\"141.90\" r=\"6.37\"/><circle cx=\"76.73\" cy=\"149.93\" r=\"6.34\"/><circle cx=\"84.75\" cy=\"157.95\" r=\"6.26\"/><circle cx=\"92.78\" cy=\"165.97\" r=\"6.17\"/><circle cx=\"100.80\" cy=\"174.00\" r=\"6.06\"/><circle cx=\"108.82\" cy=\"182.02\" r=\"5.94\"/><circle cx=\"116.85\" cy=\"190.05\" r=\"5.81\"/><circle cx=\"124.87\" cy=\"198.07\" r=\"5.67\"/><circle cx=\"132.89\" cy=\"206.09\" r=\"5.52\"/><circle cx=\"140.92\" cy=\"214.12\" r=\"5.38\"/><circle cx=\"148.94\" cy=\"222.14\" r=\"5.24\"/><circle cx=\"156.96\" cy=\"230.16\" r=\"5.09\"/><circle cx=\"164.99\" cy=\"238.19\" r=\"4.96\"/><circle cx=\"173.01\" cy=\"246.21\" r=\"4.84\"/><circle cx=\"181.03\" cy=\"254.23\" r=\"4.74\"/><circle cx=\"189.06\" cy=\"262.26\" r=\"4.66\"/><circle cx=\"197.08\" cy=\"270.28\" r=\"4.61\"/><circle cx=\"205.10\" cy=\"278.30\" r=\"4.61\"/><circle cx=\"213.13\" cy=\"286.33\" r=\"4.66\"/><circle cx=\"221.15\" cy=\"294.35\" r=\"4.77\"/><circle cx=\"229.18\" cy=\"302.37\" r=\"4.95\"/><circle cx=\"237.20\" cy=\"310.40\" r=\"5.18\"/><circle cx=\"245.22\" cy=\"318.42\" r=\"5.45\"/><circle cx=\"253.25\" cy=\"326.44\" r=\"5.71\"/><circle cx=\"261.27\" cy=\"334.47\" r=\"5.96\"/><circle cx=\"269.29\" cy=\"342.49\" r=\"6.18\"/><circle cx=\"277.32\" cy=\"350.51\" r=\"6.35\"/><circle cx=\"285.34\" cy=\"358.54\" r=\"6.48\"/><circle cx=\"293.36\" cy=\"366.56\" r=\"6.56\"/><circle cx=\"301.39\" cy=\"374.59\" r=\"6.60\"/><circle cx=\"309.41\" cy=\"382.61\" r=\"6.59\"/><circle cx=\"317.43\" cy=\"390.63\" r=\"6.53\"/><circle cx=\"325.46\" cy=\"398.66\" r=\"6.44\"/><circle cx=\"333.48\" cy=\"406.68\" r=\"6.29\"/><circle cx=\"341.50\" cy=\"414.70\" r=\"6.10\"/><circle cx=\"349.53\" cy=\"422.73\" r=\"5.85\"/><circle cx=\"357.55\" cy=\"430.75\" r=\"5.55\"/><circle cx=\"365.57\" cy=\"438.77\" r=\"5.17\"/><circle cx=\"373.60\" cy=\"446.80\" r=\"4.69\"/><circle cx=\"381.62\" cy=\"454.82\" r=\"4.08\"/><circle cx=\"389.65\" cy=\"462.84\" r=\"3.23\"/><circle cx=\"397.67\" cy=\"470.87\" r=\"1.76\"/><circle cx=\"36.61\" cy=\"125.86\" r=\"4.64\"/><circle cx=\"44.63\" cy=\"133.88\" r=\"6.09\"/><circle cx=\"52.66\" cy=\"141.90\" r=\"6.26\"/><circle cx=\"60.68\" cy=\"149.93\" r=\"6.31\"/><circle cx=\"68.71\" cy=\"157.95\" r=\"6.30\"/><circle cx=\"76.73\" cy=\"165.97\" r=\"6.26\"/><circle cx=\"84.75\" cy=\"174.00\" r=\"6.19\"/><circle cx=\"92.78\" cy=\"182.02\" r=\"6.11\"/><circle cx=\"100.80\" cy=\"190.05\" r=\"6.01\"/><circle cx=\"108.82\" cy=\"198.07\" r=\"5.90\"/><circle cx=\"116.85\" cy=\"206.09\" r=\"5.79\"/><circle cx=\"124.87\" cy=\"214.12\" r=\"5.68\"/><circle cx=\"132.89\" cy=\"222.14\" r=\"5.57\"/><circle cx=\"140.92\" cy=\"230.16\" r=\"5.46\"/><circle cx=\"148.94\" cy=\"238.19\" r=\"5.36\"/><circle cx=\"156.96\" cy=\"246.21\" r=\"5.27\"/><circle cx=\"164.99\" cy=\"254.23\" r=\"5.19\"/><circle cx=\"173.01\" cy=\"262.26\" r=\"5.13\"/><circle cx=\"181.03\" cy=\"270.28\" r=\"5.09\"/><circle cx=\"189.06\" cy=\"278.30\" r=\"5.08\"/><circle cx=\"197.08\" cy=\"286.33\" r=\"5.11\"/><circle cx=\"205.10\" cy=\"294.35\" r=\"5.17\"/><circle cx=\"213.13\" cy=\"302.37\" r=\"5.27\"/><circle cx=\"221.15\" cy=\"310.40\" r=\"5.41\"/><circle cx=\"229.18\" cy=\"318.42\" r=\"5.57\"/><circle cx=\"237.20\" cy=\"326.44\" r=\"5.75\"/><circle cx=\"245.22\" cy=\"334.47\" r=\"5.93\"/><circle cx=\"253.25\" cy=\"342.49\" r=\"6.10\"/><circle cx=\"261.27\" cy=\"350.51\" r=\"6.24\"/><circle cx=\"269.29\" cy=\"358.54\" r=\"6.36\"/><circle cx=\"277.32\" cy=\"366.56\" r=\"6.44\"/><circle cx=\"285.34\" cy=\"374.59\" r=\"6.49\"/><circle cx=\"293.36\" cy=\"382.61\" r=\"6.50\"/><circle cx=\"301.39\" cy=\"390.63\" r=\"6.46\"/><circle cx=\"309.41\" cy=\"398.66\" r=\"6.39\"/><circle cx=\"317.43\" cy=\"406.68\" r=\"6.28\"/><circle cx=\"325.46\" cy=\"414.70\" r=\"6.12\"/><circle cx=\"333.48\" cy=\"422.73\" r=\"5.92\"/><circle cx=\"341.50\" cy=\"430.75\" r=\"5.66\"/><circle cx=\"349.53\" cy=\"438.77\" r=\"5.34\"/><circle cx=\"357.55\" cy=\"446.80\" r=\"4.95\"/><circle cx=\"365.57\" cy=\"454.82\" r=\"4.45\"/><circle cx=\"373.60\" cy=\"462.84\" r=\"3.80\"/><circle cx=\"381.62\" cy=\"470.87\" r=\"2.88\"/><circle cx=\"389.65\" cy=\"478.89\" r=\"1.12\"/><circle cx=\"28.59\" cy=\"133.88\" r=\"2.64\"/><circle cx=\"36.61\" cy=\"141.90\" r=\"5.85\"/><circle cx=\"44.63\" cy=\"149.93\" r=\"6.13\"/><circle cx=\"52.66\" cy=\"157.95\" r=\"6.22\"/><circle cx=\"60.68\" cy=\"165.97\" r=\"6.25\"/><circle cx=\"68.71\" cy=\"174.00\" r=\"6.23\"/><circle cx=\"76.73\" cy=\"182.02\" r=\"6.19\"/><circle cx=\"84.75\" cy=\"190.05\" r=\"6.13\"/><circle cx=\"92.78\" cy=\"198.07\" r=\"6.06\"/><circle cx=\"100.80\" cy=\"206.09\" r=\"5.98\"/><circle cx=\"108.82\" cy=\"214.12\" r=\"5.89\"/><circle cx=\"116.85\" cy=\"222.14\" r=\"5.80\"/><circle cx=\"124.87\" cy=\"230.16\" r=\"5.72\"/><circle cx=\"132.89\" cy=\"238.19\" r=\"5.64\"/><circle cx=\"140.92\" cy=\"246.21\" r=\"5.56\"/><circle cx=\"148.94\" cy=\"254.23\" r=\"5.50\"/><circle cx=\"156.96\" cy=\"262.26\" r=\"5.45\"/><circle cx=\"164.99\" cy=\"270.28\" r=\"5.41\"/><circle cx=\"173.01\" cy=\"278.30\" r=\"5.40\"/><circle cx=\"181.03\" cy=\"286.33\" r=\"5.40\"/><circle cx=\"189.06\" cy=\"294.35\" r=\"5.43\"/><circle cx=\"197.08\" cy=\"302.37\" r=\"5.49\"/><circle cx=\"205.10\" cy=\"310.40\" r=\"5.57\"/><circle cx=\"213.13\" cy=\"318.42\" r=\"5.67\"/><circle cx=\"221.15\" cy=\"326.44\" r=\"5.79\"/><circle cx=\"229.18\" cy=\"334.47\" r=\"5.92\"/><circle cx=\"237.20\" cy=\"342.49\" r=\"6.04\"/><circle cx=\"245.22\" cy=\"350.51\" r=\"6.16\"/><circle cx=\"253.25\" cy=\"358.54\" r=\"6.25\"/><circle cx=\"261.27\" cy=\"366.56\" r=\"6.33\"/><circle cx=\"269.29\" cy=\"374.59\" r=\"6.38\"/><circle cx=\"277.32\" cy=\"382.61\" r=\"6.39\"/><circle cx=\"285.34\" cy=\"390.63\" r=\"6.38\"/><circle cx=\"293.36\" cy=\"398.66\" r=\"6.33\"/><circle cx=\"301.39\" cy=\"406.68\" r=\"6.24\"/><circle cx=\"309.41\" cy=\"414.70\" r=\"6.11\"/><circle cx=\"317.43\" cy=\"422.73\" r=\"5.94\"/><circle cx=\"325.46\" cy=\"430.75\" r=\"5.72\"/><circle cx=\"333.48\" cy=\"438.77\" r=\"5.45\"/><circle cx=\"341.50\" cy=\"446.80\" r=\"5.11\"/><circle cx=\"349.53\" cy=\"454.82\" r=\"4.70\"/><circle cx=\"357.55\" cy=\"462.84\" r=\"4.17\"/><circle cx=\"365.57\" cy=\"470.87\" r=\"3.47\"/><circle cx=\"373.60\" cy=\"478.89\" r=\"2.43\"/><circle cx=\"20.56\" cy=\"141.90\" r=\"0.72\"/><circle cx=\"28.59\" cy=\"149.93\" r=\"5.40\"/><circle cx=\"36.61\" cy=\"157.95\" r=\"5.95\"/><circle cx=\"44.63\" cy=\"165.97\" r=\"6.11\"/><circle cx=\"52.66\" cy=\"174.00\" r=\"6.17\"/><circle cx=\"60.68\" cy=\"182.02\" r=\"6.18\"/><circle cx=\"68.71\" cy=\"190.05\" r=\"6.16\"/><circle cx=\"76.73\" cy=\"198.07\" r=\"6.13\"/><circle cx=\"84.75\" cy=\"206.09\" r=\"6.08\"/><circle cx=\"92.78\" cy=\"214.12\" r=\"6.02\"/><circle cx=\"100.80\" cy=\"222.14\" r=\"5.96\"/><circle cx=\"108.82\" cy=\"230.16\" r=\"5.89\"/><circle cx=\"116.85\" cy=\"238.19\" r=\"5.83\"/><circle cx=\"124.87\" cy=\"246.21\" r=\"5.77\"/><circle cx=\"132.89\" cy=\"254.23\" r=\"5.71\"/><circle cx=\"140.92\" cy=\"262.26\" r=\"5.67\"/><circle cx=\"148.94\" cy=\"270.28\" r=\"5.63\"/><circle cx=\"156.96\" cy=\"278.30\" r=\"5.61\"/><circle cx=\"164.99\" cy=\"286.33\" r=\"5.61\"/><circle cx=\"173.01\" cy=\"294.35\" r=\"5.62\"/><circle cx=\"181.03\" cy=\"302.37\" r=\"5.65\"/><circle cx=\"189.06\" cy=\"310.40\" r=\"5.69\"/><circle cx=\"197.08\" cy=\"318.42\" r=\"5.76\"/><circle cx=\"205.10\" cy=\"326.44\" r=\"5.83\"/><circle cx=\"213.13\" cy=\"334.47\" r=\"5.92\"/><circle cx=\"221.15\" cy=\"342.49\" r=\"6.00\"/><circle cx=\"229.18\" cy=\"350.51\" r=\"6.09\"/><circle cx=\"237.20\" cy=\"358.54\" r=\"6.16\"/><circle cx=\"245.22\" cy=\"366.56\" r=\"6.23\"/><circle cx=\"253.25\" cy=\"374.59\" r=\"6.27\"/><circle cx=\"261.27\" cy=\"382.61\" r=\"6.29\"/><circle cx=\"269.29\" cy=\"390.63\" r=\"6.28\"/><circle cx=\"277.32\" cy=\"398.66\" r=\"6.24\"/><circle cx=\"285.34\" cy=\"406.68\" r=\"6.17\"/><circle cx=\"293.36\" cy=\"414.70\" r=\"6.06\"/><circle cx=\"301.39\" cy=\"422.73\" r=\"5.92\"/><circle cx=\"309.41\" cy=\"430.75\" r=\"5.74\"/><circle cx=\"317.43\" cy=\"438.77\" r=\"5.50\"/><circle cx=\"325.46\" cy=\"446.80\" r=\"5.21\"/><circle cx=\"333.48\" cy=\"454.82\" r=\"4.86\"/><circle cx=\"341.50\" cy=\"462.84\" r=\"4.41\"/><circle cx=\"349.53\" cy=\"470.87\" r=\"3.84\"/><circle cx=\"357.55\" cy=\"478.89\" r=\"3.07\"/><circle cx=\"365.57\" cy=\"486.91\" r=\"1.83\"/><circle cx=\"20.56\" cy=\"157.95\" r=\"3.88\"/><circle cx=\"28.59\" cy=\"165.97\" r=\"5.69\"/><circle cx=\"36.61\" cy=\"174.00\" r=\"5.94\"/><circle cx=\"44.63\" cy=\"182.02\" r=\"6.05\"/><circle cx=\"52.66\" cy=\"190.05\" r=\"6.10\"/><circle cx=\"60.68\" cy=\"198.07\" r=\"6.11\"/><circle cx=\"68.71\" cy=\"206.09\" r=\"6.10\"/><circle cx=\"76.73\" cy=\"214.12\" r=\"6.07\"/><circle cx=\"84.75\" cy=\"222.14\" r=\"6.03\"/><circle cx=\"92.78\" cy=\"230.16\" r=\"5.99\"/><circle cx=\"100.80\" cy=\"238.19\" r=\"5.94\"/><circle cx=\"108.82\" cy=\"246.21\" r=\"5.89\"/><circle cx=\"116.85\" cy=\"254.23\" r=\"5.85\"/><circle cx=\"124.87\" cy=\"262.26\" r=\"5.81\"/><circle cx=\"132.89\" cy=\"270.28\" r=\"5.78\"/><circle cx=\"140.92\" cy=\"278.30\" r=\"5.76\"/><circle cx=\"148.94\" cy=\"286.33\" r=\"5.74\"/><circle cx=\"156.96\" cy=\"294.35\" r=\"5.74\"/><circle cx=\"164.99\" cy=\"302.37\" r=\"5.76\"/><circle cx=\"173.01\" cy=\"310.40\" r=\"5.78\"/><circle cx=\"181.03\" cy=\"318.42\" r=\"5.82\"/><circle cx=\"189.06\" cy=\"326.44\" r=\"5.86\"/><circle cx=\"197.08\" cy=\"334.47\" r=\"5.92\"/><circle cx=\"205.10\" cy=\"342.49\" r=\"5.97\"/><circle cx=\"213.13\" cy=\"350.51\" r=\"6.03\"/><circle cx=\"221.15\" cy=\"358.54\" r=\"6.09\"/><circle cx=\"229.18\" cy=\"366.56\" r=\"6.13\"/><circle cx=\"237.20\" cy=\"374.59\" r=\"6.17\"/><circle cx=\"245.22\" cy=\"382.61\" r=\"6.18\"/><circle cx=\"253.25\" cy=\"390.63\" r=\"6.17\"/><circle cx=\"261.27\" cy=\"398.66\" r=\"6.14\"/><circle cx=\"269.29\" cy=\"406.68\" r=\"6.08\"/><circle cx=\"277.32\" cy=\"414.70\" r=\"6.00\"/><circle cx=\"285.34\" cy=\"422.73\" r=\"5.87\"/><circle cx=\"293.36\" cy=\"430.75\" r=\"5.71\"/><circle cx=\"301.39\" cy=\"438.77\" r=\"5.51\"/><circle cx=\"309.41\" cy=\"446.80\" r=\"5.26\"/><circle cx=\"317.43\" cy=\"454.82\" r=\"4.95\"/><circle cx=\"325.46\" cy=\"462.84\" r=\"4.57\"/><circle cx=\"333.48\" cy=\"470.87\" r=\"4.09\"/><circle cx=\"341.50\" cy=\"478.89\" r=\"3.46\"/><circle cx=\"349.53\" cy=\"486.91\" r=\"2.57\"/><circle cx=\"357.55\" cy=\"494.94\" r=\"0.92\"/><circle cx=\"12.54\" cy=\"165.97\" r=\"1.22\"/><circle cx=\"20.56\" cy=\"174.00\" r=\"5.23\"/><circle cx=\"28.59\" cy=\"182.02\" r=\"5.72\"/><circle cx=\"36.61\" cy=\"190.05\" r=\"5.90\"/><circle cx=\"44.63\" cy=\"198.07\" r=\"5.99\"/><circle cx=\"52.66\" cy=\"206.09\" r=\"6.03\"/><circle cx=\"60.68\" cy=\"214.12\" r=\"6.04\"/><circle cx=\"68.71\" cy=\"222.14\" r=\"6.03\"/><circle cx=\"76.73\" cy=\"230.16\" r=\"6.01\"/><circle cx=\"84.75\" cy=\"238.19\" r=\"5.99\"/><circle cx=\"92.78\" cy=\"246.21\" r=\"5.96\"/><circle cx=\"100.80\" cy=\"254.23\" r=\"5.93\"/><circle cx=\"108.82\" cy=\"262.26\" r=\"5.90\"/><circle cx=\"116.85\" cy=\"270.28\" r=\"5.87\"/><circle cx=\"124.87\" cy=\"278.30\" r=\"5.85\"/><circle cx=\"132.89\" cy=\"286.33\" r=\"5.83\"/><circle cx=\"140.92\" cy=\"294.35\" r=\"5.82\"/><circle cx=\"148.94\" cy=\"302.37\" r=\"5.82\"/><circle cx=\"156.96\" cy=\"310.40\" r=\"5.83\"/><circle cx=\"164.99\" cy=\"318.42\" r=\"5.85\"/><circle cx=\"173.01\" cy=\"326.44\" r=\"5.88\"/><circle cx=\"181.03\" cy=\"334.47\" r=\"5.91\"/><circle cx=\"189.06\" cy=\"342.49\" r=\"5.95\"/><circle cx=\"197.08\" cy=\"350.51\" r=\"5.98\"/><circle cx=\"205.10\" cy=\"358.54\" r=\"6.02\"/><circle cx=\"213.13\" cy=\"366.56\" r=\"6.05\"/><circle cx=\"221.15\" cy=\"374.59\" r=\"6.07\"/><circle cx=\"229.18\" cy=\"382.61\" r=\"6.08\"/><circle cx=\"237.20\" cy=\"390.63\" r=\"6.07\"/><circle cx=\"245.22\" cy=\"398.66\" r=\"6.04\"/><circle cx=\"253.25\" cy=\"406.68\" r=\"5.99\"/><circle cx=\"261.27\" cy=\"414.70\" r=\"5.91\"/><circle cx=\"269.29\" cy=\"422.73\" r=\"5.80\"/><circle cx=\"277.32\" cy=\"430.75\" r=\"5.66\"/><circle cx=\"285.34\" cy=\"438.77\" r=\"5.48\"/><circle cx=\"293.36\" cy=\"446.80\" r=\"5.26\"/><circle cx=\"301.39\" cy=\"454.82\" r=\"4.99\"/><circle cx=\"309.41\" cy=\"462.84\" r=\"4.65\"/><circle cx=\"317.43\" cy=\"470.87\" r=\"4.24\"/><circle cx=\"325.46\" cy=\"478.89\" r=\"3.71\"/><circle cx=\"333.48\" cy=\"486.91\" r=\"3.00\"/><circle cx=\"341.50\" cy=\"494.94\" r=\"1.91\"/><circle cx=\"12.54\" cy=\"182.02\" r=\"3.58\"/><circle cx=\"20.56\" cy=\"190.05\" r=\"5.39\"/><circle cx=\"28.59\" cy=\"198.07\" r=\"5.68\"/><circle cx=\"36.61\" cy=\"206.09\" r=\"5.83\"/><circle cx=\"44.63\" cy=\"214.12\" r=\"5.91\"/><circle cx=\"52.66\" cy=\"222.14\" r=\"5.95\"/><circle cx=\"60.68\" cy=\"230.16\" r=\"5.96\"/><circle cx=\"68.71\" cy=\"238.19\" r=\"5.96\"/><circle cx=\"76.73\" cy=\"246.21\" r=\"5.95\"/><circle cx=\"84.75\" cy=\"254.23\" r=\"5.94\"/><circle cx=\"92.78\" cy=\"262.26\" r=\"5.92\"/><circle cx=\"100.80\" cy=\"270.28\" r=\"5.90\"/><circle cx=\"108.82\" cy=\"278.30\" r=\"5.88\"/><circle cx=\"116.85\" cy=\"286.33\" r=\"5.87\"/><circle cx=\"124.87\" cy=\"294.35\" r=\"5.86\"/><circle cx=\"132.89\" cy=\"302.37\" r=\"5.85\"/><circle cx=\"140.92\" cy=\"310.40\" r=\"5.86\"/><circle cx=\"148.94\" cy=\"318.42\" r=\"5.86\"/><circle cx=\"156.96\" cy=\"326.44\" r=\"5.87\"/><circle cx=\"164.99\" cy=\"334.47\" r=\"5.89\"/><circle cx=\"173.01\" cy=\"342.49\" r=\"5.91\"/><circle cx=\"181.03\" cy=\"350.51\" r=\"5.93\"/><circle cx=\"189.06\" cy=\"358.54\" r=\"5.95\"/><circle cx=\"197.08\" cy=\"366.56\" r=\"5.97\"/><circle cx=\"205.10\" cy=\"374.59\" r=\"5.97\"/><circle cx=\"213.13\" cy=\"382.61\" r=\"5.97\"/><circle cx=\"221.15\" cy=\"390.63\" r=\"5.96\"/><circle cx=\"229.18\" cy=\"398.66\" r=\"5.93\"/><circle cx=\"237.20\" cy=\"406.68\" r=\"5.88\"/><circle cx=\"245.22\" cy=\"414.70\" r=\"5.81\"/><circle cx=\"253.25\" cy=\"422.73\" r=\"5.72\"/><circle cx=\"261.27\" cy=\"430.75\" r=\"5.59\"/><circle cx=\"269.29\" cy=\"438.77\" r=\"5.43\"/><circle cx=\"277.32\" cy=\"446.80\" r=\"5.23\"/><circle cx=\"285.34\" cy=\"454.82\" r=\"4.99\"/><circle cx=\"293.36\" cy=\"462.84\" r=\"4.69\"/><circle cx=\"301.39\" cy=\"470.87\" r=\"4.32\"/><circle cx=\"309.41\" cy=\"478.89\" r=\"3.86\"/><circle cx=\"317.43\" cy=\"486.91\" r=\"3.26\"/><circle cx=\"325.46\" cy=\"494.94\" r=\"2.41\"/><circle cx=\"333.48\" cy=\"502.96\" r=\"0.90\"/><circle cx=\"4.52\" cy=\"190.05\" r=\"0.61\"/><circle cx=\"12.54\" cy=\"198.07\" r=\"4.68\"/><circle cx=\"20.56\" cy=\"206.09\" r=\"5.38\"/><circle cx=\"28.59\" cy=\"214.12\" r=\"5.61\"/><circle cx=\"36.61\" cy=\"222.14\" r=\"5.74\"/><circle cx=\"44.63\" cy=\"230.16\" r=\"5.81\"/><circle cx=\"52.66\" cy=\"238.19\" r=\"5.85\"/><circle cx=\"60.68\" cy=\"246.21\" r=\"5.88\"/><circle cx=\"68.71\" cy=\"254.23\" r=\"5.88\"/><circle cx=\"76.73\" cy=\"262.26\" r=\"5.88\"/><circle cx=\"84.75\" cy=\"270.28\" r=\"5.88\"/><circle cx=\"92.78\" cy=\"278.30\" r=\"5.87\"/><circle cx=\"100.80\" cy=\"286.33\" r=\"5.86\"/><circle cx=\"108.82\" cy=\"294.35\" r=\"5.85\"/><circle cx=\"116.85\" cy=\"302.37\" r=\"5.85\"/><circle cx=\"124.87\" cy=\"310.40\" r=\"5.84\"/><circle cx=\"132.89\" cy=\"318.42\" r=\"5.84\"/><circle cx=\"140.92\" cy=\"326.44\" r=\"5.85\"/><circle cx=\"148.94\" cy=\"334.47\" r=\"5.85\"/><circle cx=\"156.96\" cy=\"342.49\" r=\"5.86\"/><circle cx=\"164.99\" cy=\"350.51\" r=\"5.87\"/><circle cx=\"173.01\" cy=\"358.54\" r=\"5.87\"/><circle cx=\"181.03\" cy=\"366.56\" r=\"5.88\"/><circle cx=\"189.06\" cy=\"374.59\" r=\"5.88\"/><circle cx=\"197.08\" cy=\"382.61\" r=\"5.87\"/><circle cx=\"205.10\" cy=\"390.63\" r=\"5.85\"/><circle cx=\"213.13\" cy=\"398.66\" r=\"5.82\"/><circle cx=\"221.15\" cy=\"406.68\" r=\"5.77\"/><circle cx=\"229.18\" cy=\"414.70\" r=\"5.70\"/><circle cx=\"237.20\" cy=\"422.73\" r=\"5.61\"/><circle cx=\"245.22\" cy=\"430.75\" r=\"5.50\"/><circle cx=\"253.25\" cy=\"438.77\" r=\"5.35\"/><circle cx=\"261.27\" cy=\"446.80\" r=\"5.17\"/><circle cx=\"269.29\" cy=\"454.82\" r=\"4.95\"/><circle cx=\"277.32\" cy=\"462.84\" r=\"4.68\"/><circle cx=\"285.34\" cy=\"470.87\" r=\"4.34\"/><circle cx=\"293.36\" cy=\"478.89\" r=\"3.93\"/><circle cx=\"301.39\" cy=\"486.91\" r=\"3.41\"/><circle cx=\"309.41\" cy=\"494.94\" r=\"2.70\"/><circle cx=\"317.43\" cy=\"502.96\" r=\"1.58\"/><circle cx=\"4.52\" cy=\"206.09\" r=\"1.98\"/><circle cx=\"12.54\" cy=\"214.12\" r=\"4.87\"/><circle cx=\"20.56\" cy=\"222.14\" r=\"5.31\"/><circle cx=\"28.59\" cy=\"230.16\" r=\"5.51\"/><circle cx=\"36.61\" cy=\"238.19\" r=\"5.63\"/><circle cx=\"44.63\" cy=\"246.21\" r=\"5.70\"/><circle cx=\"52.66\" cy=\"254.23\" r=\"5.75\"/><circle cx=\"60.68\" cy=\"262.26\" r=\"5.78\"/><circle cx=\"68.71\" cy=\"270.28\" r=\"5.79\"/><circle cx=\"76.73\" cy=\"278.30\" r=\"5.80\"/><circle cx=\"84.75\" cy=\"286.33\" r=\"5.80\"/><circle cx=\"92.78\" cy=\"294.35\" r=\"5.80\"/><circle cx=\"100.80\" cy=\"302.37\" r=\"5.80\"/><circle cx=\"108.82\" cy=\"310.40\" r=\"5.79\"/><circle cx=\"116.85\" cy=\"318.42\" r=\"5.79\"/><circle cx=\"124.87\" cy=\"326.44\" r=\"5.79\"/><circle cx=\"132.89\" cy=\"334.47\" r=\"5.79\"/><circle cx=\"140.92\" cy=\"342.49\" r=\"5.79\"/><circle cx=\"148.94\" cy=\"350.51\" r=\"5.79\"/><circle cx=\"156.96\" cy=\"358.54\" r=\"5.79\"/><circle cx=\"164.99\" cy=\"366.56\" r=\"5.78\"/><circle cx=\"173.01\" cy=\"374.59\" r=\"5.77\"/><circle cx=\"181.03\" cy=\"382.61\" r=\"5.76\"/><circle cx=\"189.06\" cy=\"390.63\" r=\"5.73\"/><circle cx=\"197.08\" cy=\"398.66\" r=\"5.70\"/><circle cx=\"205.10\" cy=\"406.68\" r=\"5.65\"/><circle cx=\"213.13\" cy=\"414.70\" r=\"5.58\"/><circle cx=\"221.15\" cy=\"422.73\" r=\"5.49\"/><circle cx=\"229.18\" cy=\"430.75\" r=\"5.38\"/><circle cx=\"237.20\" cy=\"438.77\" r=\"5.25\"/><circle cx=\"245.22\" cy=\"446.80\" r=\"5.08\"/><circle cx=\"253.25\" cy=\"454.82\" r=\"4.88\"/><circle cx=\"261.27\" cy=\"462.84\" r=\"4.63\"/><circle cx=\"269.29\" cy=\"470.87\" r=\"4.32\"/><circle cx=\"277.32\" cy=\"478.89\" r=\"3.95\"/><circle cx=\"285.34\" cy=\"486.91\" r=\"3.48\"/><circle cx=\"293.36\" cy=\"494.94\" r=\"2.86\"/><circle cx=\"301.39\" cy=\"502.96\" r=\"1.95\"/><circle cx=\"4.52\" cy=\"222.14\" r=\"2.99\"/><circle cx=\"12.54\" cy=\"230.16\" r=\"4.83\"/><circle cx=\"20.56\" cy=\"238.19\" r=\"5.19\"/><circle cx=\"28.59\" cy=\"246.21\" r=\"5.38\"/><circle cx=\"36.61\" cy=\"254.23\" r=\"5.50\"/><circle cx=\"44.63\" cy=\"262.26\" r=\"5.58\"/><circle cx=\"52.66\" cy=\"270.28\" r=\"5.63\"/><circle cx=\"60.68\" cy=\"278.30\" r=\"5.66\"/><circle cx=\"68.71\" cy=\"286.33\" r=\"5.68\"/><circle cx=\"76.73\" cy=\"294.35\" r=\"5.69\"/><circle cx=\"84.75\" cy=\"302.37\" r=\"5.70\"/><circle cx=\"92.78\" cy=\"310.40\" r=\"5.70\"/><circle cx=\"100.80\" cy=\"318.42\" r=\"5.70\"/><circle cx=\"108.82\" cy=\"326.44\" r=\"5.70\"/><circle cx=\"116.85\" cy=\"334.47\" r=\"5.70\"/><circle cx=\"124.87\" cy=\"342.49\" r=\"5.70\"/><circle cx=\"132.89\" cy=\"350.51\" r=\"5.69\"/><circle cx=\"140.92\" cy=\"358.54\" r=\"5.68\"/><circle cx=\"148.94\" cy=\"366.56\" r=\"5.67\"/><circle cx=\"156.96\" cy=\"374.59\" r=\"5.65\"/><circle cx=\"164.99\" cy=\"382.61\" r=\"5.63\"/><circle cx=\"173.01\" cy=\"390.63\" r=\"5.60\"/><circle cx=\"181.03\" cy=\"398.66\" r=\"5.56\"/><circle cx=\"189.06\" cy=\"406.68\" r=\"5.51\"/><circle cx=\"197.08\" cy=\"414.70\" r=\"5.44\"/><circle cx=\"205.10\" cy=\"422.73\" r=\"5.36\"/><circle cx=\"213.13\" cy=\"430.75\" r=\"5.25\"/><circle cx=\"221.15\" cy=\"438.77\" r=\"5.12\"/><circle cx=\"229.18\" cy=\"446.80\" r=\"4.97\"/><circle cx=\"237.20\" cy=\"454.82\" r=\"4.78\"/><circle cx=\"245.22\" cy=\"462.84\" r=\"4.54\"/><circle cx=\"253.25\" cy=\"470.87\" r=\"4.26\"/><circle cx=\"261.27\" cy=\"478.89\" r=\"3.91\"/><circle cx=\"269.29\" cy=\"486.91\" r=\"3.48\"/><circle cx=\"277.32\" cy=\"494.94\" r=\"2.92\"/><circle cx=\"285.34\" cy=\"502.96\" r=\"2.13\"/><circle cx=\"293.36\" cy=\"510.98\" r=\"0.77\"/><circle cx=\"4.52\" cy=\"238.19\" r=\"3.28\"/><circle cx=\"12.54\" cy=\"246.21\" r=\"4.70\"/><circle cx=\"20.56\" cy=\"254.23\" r=\"5.03\"/><circle cx=\"28.59\" cy=\"262.26\" r=\"5.22\"/><circle cx=\"36.61\" cy=\"270.28\" r=\"5.34\"/><circle cx=\"44.63\" cy=\"278.30\" r=\"5.42\"/><circle cx=\"52.66\" cy=\"286.33\" r=\"5.48\"/><circle cx=\"60.68\" cy=\"294.35\" r=\"5.51\"/><circle cx=\"68.71\" cy=\"302.37\" r=\"5.54\"/><circle cx=\"76.73\" cy=\"310.40\" r=\"5.56\"/><circle cx=\"84.75\" cy=\"318.42\" r=\"5.57\"/><circle cx=\"92.78\" cy=\"326.44\" r=\"5.57\"/><circle cx=\"100.80\" cy=\"334.47\" r=\"5.57\"/><circle cx=\"108.82\" cy=\"342.49\" r=\"5.57\"/><circle cx=\"116.85\" cy=\"350.51\" r=\"5.56\"/><circle cx=\"124.87\" cy=\"358.54\" r=\"5.55\"/><circle cx=\"132.89\" cy=\"366.56\" r=\"5.54\"/><circle cx=\"140.92\" cy=\"374.59\" r=\"5.52\"/><circle cx=\"148.94\" cy=\"382.61\" r=\"5.49\"/><circle cx=\"156.96\" cy=\"390.63\" r=\"5.46\"/><circle cx=\"164.99\" cy=\"398.66\" r=\"5.41\"/><circle cx=\"173.01\" cy=\"406.68\" r=\"5.36\"/><circle cx=\"181.03\" cy=\"414.70\" r=\"5.29\"/><circle cx=\"189.06\" cy=\"422.73\" r=\"5.21\"/><circle cx=\"197.08\" cy=\"430.75\" r=\"5.10\"/><circle cx=\"205.10\" cy=\"438.77\" r=\"4.98\"/><circle cx=\"213.13\" cy=\"446.80\" r=\"4.83\"/><circle cx=\"221.15\" cy=\"454.82\" r=\"4.65\"/><circle cx=\"229.18\" cy=\"462.84\" r=\"4.42\"/><circle cx=\"237.20\" cy=\"470.87\" r=\"4.16\"/><circle cx=\"245.22\" cy=\"478.89\" r=\"3.83\"/><circle cx=\"253.25\" cy=\"486.91\" r=\"3.43\"/><circle cx=\"261.27\" cy=\"494.94\" r=\"2.90\"/><circle cx=\"269.29\" cy=\"502.96\" r=\"2.18\"/><circle cx=\"277.32\" cy=\"510.98\" r=\"0.99\"/><circle cx=\"4.52\" cy=\"254.23\" r=\"3.22\"/><circle cx=\"12.54\" cy=\"262.26\" r=\"4.49\"/><circle cx=\"20.56\" cy=\"270.28\" r=\"4.83\"/><circle cx=\"28.59\" cy=\"278.30\" r=\"5.02\"/><circle cx=\"36.61\" cy=\"286.33\" r=\"5.15\"/><circle cx=\"44.63\" cy=\"294.35\" r=\"5.24\"/><circle cx=\"52.66\" cy=\"302.37\" r=\"5.30\"/><circle cx=\"60.68\" cy=\"310.40\" r=\"5.34\"/><circle cx=\"68.71\" cy=\"318.42\" r=\"5.37\"/><circle cx=\"76.73\" cy=\"326.44\" r=\"5.38\"/><circle cx=\"84.75\" cy=\"334.47\" r=\"5.39\"/><circle cx=\"92.78\" cy=\"342.49\" r=\"5.40\"/><circle cx=\"100.80\" cy=\"350.51\" r=\"5.39\"/><circle cx=\"108.82\" cy=\"358.54\" r=\"5.39\"/><circle cx=\"116.85\" cy=\"366.56\" r=\"5.37\"/><circle cx=\"124.87\" cy=\"374.59\" r=\"5.35\"/><circle cx=\"132.89\" cy=\"382.61\" r=\"5.32\"/><circle cx=\"140.92\" cy=\"390.63\" r=\"5.29\"/><circle cx=\"148.94\" cy=\"398.66\" r=\"5.24\"/><circle cx=\"156.96\" cy=\"406.68\" r=\"5.19\"/><circle cx=\"164.99\" cy=\"414.70\" r=\"5.12\"/><circle cx=\"173.01\" cy=\"422.73\" r=\"5.03\"/><circle cx=\"181.03\" cy=\"430.75\" r=\"4.93\"/><circle cx=\"189.06\" cy=\"438.77\" r=\"4.81\"/><circle cx=\"197.08\" cy=\"446.80\" r=\"4.66\"/><circle cx=\"205.10\" cy=\"454.82\" r=\"4.48\"/><circle cx=\"213.13\" cy=\"462.84\" r=\"4.27\"/><circle cx=\"221.15\" cy=\"470.87\" r=\"4.01\"/><circle cx=\"229.18\" cy=\"478.89\" r=\"3.70\"/><circle cx=\"237.20\" cy=\"486.91\" r=\"3.31\"/><circle cx=\"245.22\" cy=\"494.94\" r=\"2.81\"/><circle cx=\"253.25\" cy=\"502.96\" r=\"2.13\"/><circle cx=\"261.27\" cy=\"510.98\" r=\"1.02\"/><circle cx=\"4.52\" cy=\"270.28\" r=\"2.71\"/><circle cx=\"12.54\" cy=\"278.30\" r=\"4.19\"/><circle cx=\"20.56\" cy=\"286.33\" r=\"4.56\"/><circle cx=\"28.59\" cy=\"294.35\" r=\"4.78\"/><circle cx=\"36.61\" cy=\"302.37\" r=\"4.91\"/><circle cx=\"44.63\" cy=\"310.40\" r=\"5.01\"/><circle cx=\"52.66\" cy=\"318.42\" r=\"5.07\"/><circle cx=\"60.68\" cy=\"326.44\" r=\"5.12\"/><circle cx=\"68.71\" cy=\"334.47\" r=\"5.15\"/><circle cx=\"76.73\" cy=\"342.49\" r=\"5.17\"/><circle cx=\"84.75\" cy=\"350.51\" r=\"5.17\"/><circle cx=\"92.78\" cy=\"358.54\" r=\"5.17\"/><circle cx=\"100.80\" cy=\"366.56\" r=\"5.16\"/><circle cx=\"108.82\" cy=\"374.59\" r=\"5.15\"/><circle cx=\"116.85\" cy=\"382.61\" r=\"5.12\"/><circle cx=\"124.87\" cy=\"390.63\" r=\"5.08\"/><circle cx=\"132.89\" cy=\"398.66\" r=\"5.04\"/><circle cx=\"140.92\" cy=\"406.68\" r=\"4.98\"/><circle cx=\"148.94\" cy=\"414.70\" r=\"4.92\"/><circle cx=\"156.96\" cy=\"422.73\" r=\"4.83\"/><circle cx=\"164.99\" cy=\"430.75\" r=\"4.73\"/><circle cx=\"173.01\" cy=\"438.77\" r=\"4.61\"/><circle cx=\"181.03\" cy=\"446.80\" r=\"4.46\"/><circle cx=\"189.06\" cy=\"454.82\" r=\"4.29\"/><circle cx=\"197.08\" cy=\"462.84\" r=\"4.08\"/><circle cx=\"205.10\" cy=\"470.87\" r=\"3.83\"/><circle cx=\"213.13\" cy=\"478.89\" r=\"3.52\"/><circle cx=\"221.15\" cy=\"486.91\" r=\"3.14\"/><circle cx=\"229.18\" cy=\"494.94\" r=\"2.65\"/><circle cx=\"237.20\" cy=\"502.96\" r=\"1.96\"/><circle cx=\"245.22\" cy=\"510.98\" r=\"0.86\"/><circle cx=\"4.52\" cy=\"286.33\" r=\"1.91\"/><circle cx=\"12.54\" cy=\"294.35\" r=\"3.71\"/><circle cx=\"20.56\" cy=\"302.37\" r=\"4.22\"/><circle cx=\"28.59\" cy=\"310.40\" r=\"4.46\"/><circle cx=\"36.61\" cy=\"318.42\" r=\"4.62\"/><circle cx=\"44.63\" cy=\"326.44\" r=\"4.72\"/><circle cx=\"52.66\" cy=\"334.47\" r=\"4.79\"/><circle cx=\"60.68\" cy=\"342.49\" r=\"4.84\"/><circle cx=\"68.71\" cy=\"350.51\" r=\"4.87\"/><circle cx=\"76.73\" cy=\"358.54\" r=\"4.89\"/><circle cx=\"84.75\" cy=\"366.56\" r=\"4.89\"/><circle cx=\"92.78\" cy=\"374.59\" r=\"4.88\"/><circle cx=\"100.80\" cy=\"382.61\" r=\"4.86\"/><circle cx=\"108.82\" cy=\"390.63\" r=\"4.83\"/><circle cx=\"116.85\" cy=\"398.66\" r=\"4.79\"/><circle cx=\"124.87\" cy=\"406.68\" r=\"4.74\"/><circle cx=\"132.89\" cy=\"414.70\" r=\"4.67\"/><circle cx=\"140.92\" cy=\"422.73\" r=\"4.59\"/><circle cx=\"148.94\" cy=\"430.75\" r=\"4.49\"/><circle cx=\"156.96\" cy=\"438.77\" r=\"4.37\"/><circle cx=\"164.99\" cy=\"446.80\" r=\"4.22\"/><circle cx=\"173.01\" cy=\"454.82\" r=\"4.05\"/><circle cx=\"181.03\" cy=\"462.84\" r=\"3.84\"/><circle cx=\"189.06\" cy=\"470.87\" r=\"3.58\"/><circle cx=\"197.08\" cy=\"478.89\" r=\"3.27\"/><circle cx=\"205.10\" cy=\"486.91\" r=\"2.89\"/><circle cx=\"213.13\" cy=\"494.94\" r=\"2.39\"/><circle cx=\"221.15\" cy=\"502.96\" r=\"1.67\"/><circle cx=\"229.18\" cy=\"510.98\" r=\"0.52\"/><circle cx=\"4.52\" cy=\"302.37\" r=\"0.84\"/><circle cx=\"12.54\" cy=\"310.40\" r=\"2.81\"/><circle cx=\"20.56\" cy=\"318.42\" r=\"3.72\"/><circle cx=\"28.59\" cy=\"326.44\" r=\"4.04\"/><circle cx=\"36.61\" cy=\"334.47\" r=\"4.23\"/><circle cx=\"44.63\" cy=\"342.49\" r=\"4.36\"/><circle cx=\"52.66\" cy=\"350.51\" r=\"4.44\"/><circle cx=\"60.68\" cy=\"358.54\" r=\"4.49\"/><circle cx=\"68.71\" cy=\"366.56\" r=\"4.52\"/><circle cx=\"76.73\" cy=\"374.59\" r=\"4.53\"/><circle cx=\"84.75\" cy=\"382.61\" r=\"4.53\"/><circle cx=\"92.78\" cy=\"390.63\" r=\"4.51\"/><circle cx=\"100.80\" cy=\"398.66\" r=\"4.48\"/><circle cx=\"108.82\" cy=\"406.68\" r=\"4.43\"/><circle cx=\"116.85\" cy=\"414.70\" r=\"4.37\"/><circle cx=\"124.87\" cy=\"422.73\" r=\"4.29\"/><circle cx=\"132.89\" cy=\"430.75\" r=\"4.19\"/><circle cx=\"140.92\" cy=\"438.77\" r=\"4.06\"/><circle cx=\"148.94\" cy=\"446.80\" r=\"3.92\"/><circle cx=\"156.96\" cy=\"454.82\" r=\"3.74\"/><circle cx=\"164.99\" cy=\"462.84\" r=\"3.53\"/><circle cx=\"173.01\" cy=\"470.87\" r=\"3.27\"/><circle cx=\"181.03\" cy=\"478.89\" r=\"2.95\"/><circle cx=\"189.06\" cy=\"486.91\" r=\"2.54\"/><circle cx=\"197.08\" cy=\"494.94\" r=\"1.99\"/><circle cx=\"205.10\" cy=\"502.96\" r=\"1.14\"/><circle cx=\"12.54\" cy=\"326.44\" r=\"1.31\"/><circle cx=\"20.56\" cy=\"334.47\" r=\"2.74\"/><circle cx=\"28.59\" cy=\"342.49\" r=\"3.43\"/><circle cx=\"36.61\" cy=\"350.51\" r=\"3.71\"/><circle cx=\"44.63\" cy=\"358.54\" r=\"3.87\"/><circle cx=\"52.66\" cy=\"366.56\" r=\"3.97\"/><circle cx=\"60.68\" cy=\"374.59\" r=\"4.03\"/><circle cx=\"68.71\" cy=\"382.61\" r=\"4.06\"/><circle cx=\"76.73\" cy=\"390.63\" r=\"4.07\"/><circle cx=\"84.75\" cy=\"398.66\" r=\"4.06\"/><circle cx=\"92.78\" cy=\"406.68\" r=\"4.02\"/><circle cx=\"100.80\" cy=\"414.70\" r=\"3.97\"/><circle cx=\"108.82\" cy=\"422.73\" r=\"3.90\"/><circle cx=\"116.85\" cy=\"430.75\" r=\"3.80\"/><circle cx=\"124.87\" cy=\"438.77\" r=\"3.68\"/><circle cx=\"132.89\" cy=\"446.80\" r=\"3.53\"/><circle cx=\"140.92\" cy=\"454.82\" r=\"3.35\"/><circle cx=\"148.94\" cy=\"462.84\" r=\"3.12\"/><circle cx=\"156.96\" cy=\"470.87\" r=\"2.84\"/><circle cx=\"164.99\" cy=\"478.89\" r=\"2.49\"/><circle cx=\"173.01\" cy=\"486.91\" r=\"2.02\"/><circle cx=\"181.03\" cy=\"494.94\" r=\"1.34\"/><circle cx=\"20.56\" cy=\"350.51\" r=\"1.02\"/><circle cx=\"28.59\" cy=\"358.54\" r=\"2.09\"/><circle cx=\"36.61\" cy=\"366.56\" r=\"2.83\"/><circle cx=\"44.63\" cy=\"374.59\" r=\"3.14\"/><circle cx=\"52.66\" cy=\"382.61\" r=\"3.30\"/><circle cx=\"60.68\" cy=\"390.63\" r=\"3.39\"/><circle cx=\"68.71\" cy=\"398.66\" r=\"3.43\"/><circle cx=\"76.73\" cy=\"406.68\" r=\"3.43\"/><circle cx=\"84.75\" cy=\"414.70\" r=\"3.40\"/><circle cx=\"92.78\" cy=\"422.73\" r=\"3.34\"/><circle cx=\"100.80\" cy=\"430.75\" r=\"3.26\"/><circle cx=\"108.82\" cy=\"438.77\" r=\"3.14\"/><circle cx=\"116.85\" cy=\"446.80\" r=\"2.98\"/><circle cx=\"124.87\" cy=\"454.82\" r=\"2.79\"/><circle cx=\"132.89\" cy=\"462.84\" r=\"2.53\"/><circle cx=\"140.92\" cy=\"470.87\" r=\"2.20\"/><circle cx=\"148.94\" cy=\"478.89\" r=\"1.76\"/><circle cx=\"156.96\" cy=\"486.91\" r=\"1.08\"/><circle cx=\"36.61\" cy=\"382.61\" r=\"0.84\"/><circle cx=\"44.63\" cy=\"390.63\" r=\"1.41\"/><circle cx=\"52.66\" cy=\"398.66\" r=\"1.90\"/><circle cx=\"60.68\" cy=\"406.68\" r=\"2.20\"/><circle cx=\"68.71\" cy=\"414.70\" r=\"2.35\"/><circle cx=\"76.73\" cy=\"422.73\" r=\"2.37\"/><circle cx=\"84.75\" cy=\"430.75\" r=\"2.32\"/><circle cx=\"92.78\" cy=\"438.77\" r=\"2.21\"/><circle cx=\"100.80\" cy=\"446.80\" r=\"2.03\"/><circle cx=\"108.82\" cy=\"454.82\" r=\"1.79\"/><circle cx=\"116.85\" cy=\"462.84\" r=\"1.40\"/><circle cx=\"124.87\" cy=\"470.87\" r=\"0.88\"/></g></svg>" };
     // 品牌标查询（lobehub 官方标优先）：SOURCE_LOGOS 在 logos.js 声明，两个表都按 discovery
     // format 短名键控，所以 source id 要先过 SOURCE_MARK_KEY（claude-code → claude）。
     // 返回 null = 这个来源没有官方品牌标，调用方回退 SOURCE_BADGES 的手绘卡。
@@ -2511,7 +2517,7 @@ window.__ModuleLoader__.load({
             label: t("hide.undo"),
             onClick: async () => {
               const back = await postJson("/api-import/unhide", { items });
-              if (back.ok) setEpoch((n) => n + 1);
+              if (back.ok) setEpoch(nextSessionScanEpoch);
               else showAppToast(back.error || t("hide.error"));
             },
           }]);
@@ -2732,7 +2738,7 @@ window.__ModuleLoader__.load({
     }
 
     /** 本次请求里被忽略墓碑挡下（ignored）的条目——Toast 的「仍然导入」用 force 越权重导的
-     *  这一批（永久解除走 /unignore）。批量结果只带计数、定位不到逐条时按整批重试：宁可多导
+     *  这一批（永久解除走 /import-ignore remove）。批量结果只带计数、定位不到逐条时按整批重试：宁可多导
      *  用户显式点过一次的那批，也不给一个点了没反应的按钮。 */
     function ignoredItems(results, items) {
       const list = results || [];
@@ -2770,6 +2776,12 @@ window.__ModuleLoader__.load({
 
     // ── hooks ───────────────────────────────────────────────────────────────
 
+    // Reopening the import tab needs a fresh host snapshot, even within the scan cache lifetime.
+    let lastScanEpoch = Date.now();
+    function nextSessionScanEpoch() {
+      return ++lastScanEpoch;
+    }
+
     /** 流式加载：后台扫描 + after 游标轮询——会话按发现顺序逐条 append 到缓冲，首屏不被全量
      *  扫描阻塞；每次请求只取 cursor 之后的增量（服务端 seq 去重）。同来源 + 同搜索词的再次
      *  扫描（导入后 epoch 自增触发的刷新）不清空旧列表：旧数据留在屏幕上，新扫描的首批到达时
@@ -2777,7 +2789,7 @@ window.__ModuleLoader__.load({
      *  onStart：每轮扫描开始时调用；onDshVersion(v)：响应带回宿主会话格式版本时调用。
      *  warnings：本轮扫描失败被跳过的目标（扫描完成的那次响应带回；新一轮开始时清空）。
      *  返回 { items, setItems, stream, error, warnings }。 */
-    function useSessionScan({ source, query, epoch, t, onStart, onDshVersion }) {
+    function useSessionScan({ source, query, epoch, freshRef, t, onStart, onDshVersion }) {
       const [items, setItems] = useState([]); // 流式累计缓冲（scan 逐条按发现顺序插入）
       const [stream, setStream] = useState({ done: false, cursor: 0, total: 0, started: false });
       const [error, setError] = useState(null);
@@ -2788,6 +2800,8 @@ window.__ModuleLoader__.load({
         const scanKey = source + "\u0000" + query;
         const isRefresh = scanKeyRef.current === scanKey;
         scanKeyRef.current = scanKey;
+        const fresh = !!(freshRef && freshRef.current);
+        if (freshRef) freshRef.current = false;
         (async () => {
           if (!isRefresh) setItems([]);
           let firstBatch = isRefresh;
@@ -2802,7 +2816,7 @@ window.__ModuleLoader__.load({
           while (!cancelled && !done && !failed) {
             let r;
             try {
-              r = await postJson("/api-import/sessions", { source, query, epoch, after }, parsePanelResponse);
+              r = await postJson("/api-import/sessions", fresh && after === 0 ? { source, query, epoch, after, fresh: true } : { source, query, epoch, after }, parsePanelResponse);
             } catch (err) {
               failed = t("error.request", { msg: errorText(err) });
               break;
@@ -2817,7 +2831,7 @@ window.__ModuleLoader__.load({
             done = data.done === true;
             if (typeof data.dshVersion === "number") onDshVersion(data.dshVersion);
             const batch = Array.isArray(data.sessions) ? data.sessions : [];
-            if (batch.length > 0) {
+            if (batch.length > 0 || (firstBatch && done && typeof data.error !== "string")) {
               // 流式期间纯追加（发现顺序，行不跳动、页面稳定）；扫描完成时一次性
               // 重排回时间倒序（单次排序事件，之后恒定）——不做每块全量重排
               // 刷新场景：首批整批替换（旧列表在新数据到达前一直可见）；其余照旧追加
@@ -3198,7 +3212,8 @@ window.__ModuleLoader__.load({
       const [selected, setSelected] = useState(new Map()); // key → 会话条目
       const [importing, setImporting] = useState(false);
       const [result, setResult] = useState(null);
-      const [epoch, setEpoch] = useState(0); // 刷新 / 导入后自增 → 服务端新扫描键
+      const [epoch, setEpoch] = useState(nextSessionScanEpoch);
+      const freshRef = useRef(false); // 手动点击「刷新」时绕过 30s 进程内扫描缓存
       const [queryInput, setQueryInput] = useState(""); // 搜索框输入（未提交）
       const [query, setQuery] = useState(""); // 已提交的搜索词（请求用）
       const [page, setPage] = useState(0); // 当前页（0 基）
@@ -3211,8 +3226,16 @@ window.__ModuleLoader__.load({
       const [contentMode, setContentMode] = useState(false);
       const [contentText, setContentText] = useState(""); // submitted content-search text
 
+      useEffect(() => {
+        const remote = clientHostCtx?.get("remote");
+        if (typeof remote?.$on === "function") {
+          // A removal from the live session list is only a signal to reread persistence.
+          return remote.$on("api-session/removed", () => setEpoch(nextSessionScanEpoch));
+        }
+      }, []);
+
       const { items, setItems, stream, error, warnings } = useSessionScan({
-        source, query, epoch, t,
+        source, query, epoch, freshRef, t,
         // 每轮扫描开始：清掉上一轮的导入结果、回到第一页
         onStart: () => { setResult(null); setPage(0); },
         // 「导入到」的默认目标跟随探测到的宿主会话格式版本：用户没选过（state 为空）时
@@ -3226,6 +3249,15 @@ window.__ModuleLoader__.load({
       useEffect(() => { if (listEl) listEl.scrollTop = 0; }, [listEl, page, pageSize]);
       // 来源/搜索词/工作区变化 → 清空跨页选择（换页/刷新保留选择，支持跨页多选）
       useEffect(() => { setSelected(new Map()); }, [source, query, workspaceFilter, timeFilter]);
+      useEffect(() => {
+        if (!stream.done || error) return;
+        setSelected((prev) => {
+          if (prev.size === 0) return prev;
+          const visibleKeys = new Set(items.map(itemKey));
+          const next = new Map([...prev].filter(([key]) => visibleKeys.has(key)));
+          return next.size === prev.size ? prev : next;
+        });
+      }, [stream.done, error, items]);
 
       // 显式选了 DSH 来源与 DSH 目标且**代次不同**（V3 ↔ V4）→ 底部多一个「导入所选并
       // 归档旧会话」按钮：导入按目标代次建新会话，同时把源会话在宿主里归档（迁移的收尾）。
@@ -3258,7 +3290,7 @@ window.__ModuleLoader__.load({
           // 面板内黄条的「忽略警告」。有动作时 holdMs 更长（15s），够点。
           const skipped = force ? [] : alreadyImportedItems(data.results, items);
           // 忽略墓碑挡下的条目同样不能让结果只剩一个「跳过 1」：说清原因，并给一次
-          // 「仍然导入」（force 越权）的动作出口（永久解除仍是 /unignore）。
+          // 「仍然导入」（force 越权）的动作出口（永久解除仍是 /import-ignore remove）。
           const ignored = force ? [] : ignoredItems(data.results, items);
           const landed = landingToast(data.results, t);
           const skipLine = skipped.length > 0 ? t("toast.skipped", { n: skipped.length }) : "";
@@ -3280,7 +3312,7 @@ window.__ModuleLoader__.load({
           if (donePath) {
             setItems((prev) => prev.map((s) => (s.sourcePath === donePath ? { ...s, importStatus: "imported" } : s)));
           } else {
-            setEpoch((n) => n + 1);
+            setEpoch(nextSessionScanEpoch);
           }
         } catch (err) {
           setResult(t("error.import", { msg: errorText(err) }));
@@ -3299,19 +3331,19 @@ window.__ModuleLoader__.load({
         }
         setQuery(queryInput.trim());
         setPage(0);
-        setEpoch((n) => n + 1);
+        setEpoch(nextSessionScanEpoch);
       };
       const clearSearch = () => {
         setQueryInput("");
         setContentText("");
         setPage(0);
-        if (query) { setQuery(""); setEpoch((n) => n + 1); }
+        if (query) { setQuery(""); setEpoch(nextSessionScanEpoch); }
       };
       const toggleContentMode = () => {
         setContentMode((on) => !on);
         setContentText("");
         setPage(0);
-        if (query) { setQuery(""); setEpoch((n) => n + 1); }
+        if (query) { setQuery(""); setEpoch(nextSessionScanEpoch); }
       };
 
       // 行工具（预览 / 隐藏 / 删源 / 拖到侧栏工作区）：状态、请求与浮层都在 session-tools.js，
@@ -3460,7 +3492,7 @@ window.__ModuleLoader__.load({
             hasItems: items.length > 0,
             onToggleAll: toggleAll,
             onClearSelection: () => setSelected(new Map()),
-            onRefresh: () => setEpoch((n) => n + 1),
+            onRefresh: () => { freshRef.current = true; setEpoch(nextSessionScanEpoch); },
             workspaceFilter, workspaceOptions,
             onWorkspaceFilter: (v) => { setWorkspaceFilter(v); setPage(0); },
             timeFilter,
@@ -3772,7 +3804,7 @@ window.__ModuleLoader__.load({
         || (entry.bundle !== true && (!(typeof entry.turns === "number" && entry.turns > 0) || !!entry.skipReason));
 
       // 被忽略墓碑挡下时（status:'ignored'）：结果行点名原因，Toast 再给一次「仍然导入」
-      //（force 越权）的出口；永久解除仍是 /unignore。opts 由 Toast 动作传入（行内按钮的点击
+      //（force 越权）的出口；永久解除仍是 /import-ignore remove。opts 由 Toast 动作传入（行内按钮的点击
       // 事件当 opts 时没有 force 键，等同普通导入）。
       const importSingle = async (opts) => {
         if (!preview || preview.kind !== "single" || singleBlocked(preview.data)) return;
@@ -4237,58 +4269,52 @@ window.__ModuleLoader__.load({
     }
 
     // ── 内联自 lib/footer-layout.mjs（宿主侧纯模块，构建时去掉 export 原样拼入；改它即改 bundle）──
-    // lib/footer-layout.mjs — 侧栏 footer 槽「本按钮还能占多宽」的判定（纯函数）
+    // lib/footer-layout.mjs — 侧栏 footer 槽形态判定（纯函数，sidebar.footer.action 插件动作规范 v1）
     //
     // 浏览器侧跑的就是这一份：scripts/build-client.mjs 把本文件去掉 export、整体缩进后原样
     // 内联进 lib/client.js（见该脚本文件头的「内联模块」），ImportButton 直接调用这里的
-    // measureFooterLane / resolveFooterSize / needsFooterWrap，测试直接 import 本模块。因此本文件
-    // 必须保持「零 import、只有顶格 export 声明、无跨行模板字符串」的纯模块形态。
+    // measureFooterLane / resolveFooterForm，测试直接 import 本模块。因此本文件必须保持
+    // 「零 import、只有顶格 export 声明、无跨行模板字符串」的纯模块形态。
     //
-    // 背景：#31 / #35 / #39 / #43 是同一类问题的四次复发——footer 槽是宿主 ui-sidebar 的
-    // 一条不换行 flex 行（`.footerActions`：`display:flex` + 默认 `flex-wrap:nowrap`），
-    // 任何同槽条目进来都会和「导入会话」抢这条行。此前两条判据都已失效：
+    // 背景：footer 槽是宿主 ui-sidebar 的一条不换行 flex 行（`.footerActions`），同槽条目
+    // 抢这条行。历史上两条判据都已失效：① 选择器白名单认「占用者是谁」——来源还在增加、
+    // CSS-module 哈希类名跨构建不稳定，永远追不上；② 以 `[data-slot=...]` 槽出口为锚量
+    // 「内容被裁」——出口是 ui-renderer SlotOutlet 的 display:contents 外壳，条目都渲染在
+    // 它内部、外壳自己没有盒子（clientWidth/scrollWidth 恒 0），判定在生产里恒不命中。
     //
-    //   ① 选择器白名单认「占用者是谁」（cordis 徽标 / 插件市场 launcher / usage-billing /
-    //      cost-meter / 内置「手机连接」…）：来源还在增加、CSS-module 哈希类名跨构建不稳定，
-    //      永远追不上；
-    //   ② 按「本插件的槽元素内容被裁」判定（0.11.3）：`[data-slot='sidebar.footer.action']`
-    //      并不是本按钮——DSH 的 slot 出口是 ui-renderer 的 `SlotOutlet`，一个
-    //      `data-slot=<槽名>` + `ANCHOR_STYLE={display:'contents'}` 的外壳，所有条目都渲染在
-    //      它**内部**，外壳自身没有盒子：`scrollWidth`/`clientWidth` 恒为 0、`rect` 全 0。
-    //      于是「内容被裁」恒为 false、「同槽可见条目」恒为 0 个，判定在生产里恒不命中
-    //      （Chromium 实测：outlet clientWidth/scrollWidth = 0/0、父元素 children = 1）。
+    // 规范 v1 改用与占用者身份无关的容量规则，且判定输入与本按钮自身形态无关（不再需要
+    // 宽度镜像，判定不会自我振荡）：
     //
-    // 现在只问一个问题：**这条行里还剩多少宽度给本按钮**——同槽是谁、有几个、叫什么名字
-    // 都无关，也不写宿主的 DOM：
+    //   count    = 同一行内占位者数量（含本按钮；display:contents 外壳逐层展开收集）
+    //   rowWidth = 行可用内容宽（row.clientWidth；宿主 .footerActions 无 gap/padding，
+    //              间距由插件的 margin 出）
+    //   required(count) = count*MAX_LABEL_BOX + (count-1)*ROW_GAP + ROW_PADDING
+    //   showLabel = count<=COUNT_LIMIT && rowWidth>=required(count)
     //
-    //   available = 行内容宽 − 同槽其它条目占位（含外边距）− 行间距 − 行自身内边距
-    //   needed    = 本按钮完整形态（图标 + 文字 + 左右内边距）所需宽度，由按钮内一个
-    //               脱离文档流的隐藏镜像量出，因此与按钮当前形态无关，判定不会自我振荡
+    // 全有或全无：showLabel 为假时每个占位者都变 icon——各插件用同一规则同一输入独立
+    // 求值即收敛，不需要协商，也不写宿主 DOM（不再给宿主行注入 flex-wrap）。label/icon
+    // 是仅有的两种形态，无中间态；row 只保留给「容器形状」（纵排容器 lane=false / 宿主或
+    // 别人已做成换行的容器 wrapped=true），由 ImportButton 按 lane/wrapped 判定，整宽自占一行。
     //
-    // 三档形态（`resolveFooterSize`）：
-    //   share — 放得下 → `flex:1 1 auto` 与同槽条目共享一行（#31 的预期行为）；
-    //   icon  — 与「半宽入口」抢同一行且放不下文字 → 缩成 36×36 圆钮（图标保留、文字进
-    //           title / aria-label），绝不截断、绝不遮挡、绝不动宿主布局；
-    //   row   — 换行容器 / 纵排容器 / 找不到可共享的行 → 整宽自占一行。
-    //
-    // 唯一的宿主写操作（`needsFooterWrap`）：同槽有「整宽条目」（声明 `width:100%` /
-    // `calc(100% + 4px)` 这类，判据见 `claimsFooterRow`）且本按钮放不下时，把行换成 `wrap`
-    // 让各方各占一整行——保留 0.10.1 起对整宽占用者的既有处理，插件卸载时还原；连 36px
-    // 图标都放不下时同样换行。反事实口径（在 wrap 容器里也按「不换行时能分到多少」计）保证
-    // 判定在「注入 → 仍不足」之间稳定，不会来回抖。
-    //
-    // 量宽度的一步 `measureFooterLane` 也在这里：它只经 `view.getComputedStyle`（默认
-    // globalThis，即浏览器的 window）与元素自身的几何读 DOM，测试可注入假视图（见
-    // test/footer-layout.test.mjs 的假 DOM 用例）。
+    // 量宽度的一步 measureFooterLane 只经 view.getComputedStyle（默认 globalThis，即浏览器
+    // 的 window）与元素自身的几何读 DOM，测试可注入假视图（见 test/footer-layout.test.mjs
+    // 的假 DOM 用例）。锚点必须是本按钮自己——向上找行时跳过 display:contents 外壳（多级
+    // 嵌套一并跳过），行内条目也经同款展开逐层收集。
 
-    /** 图标形态宽度（与 rail 态同款 36×36 圆钮） */
+    /** 图标形态宽度（36×36，与 rail 态同款；规范 v1 圆角 12px，不是 50%） */
     const FOOTER_ICON_WIDTH = 36
 
-    /** 完整形态左右内边距之和（对齐侧边栏「设置」按钮：`padding: 0 10px 0 8px`） */
-    const FOOTER_LABEL_PADDING = 18
+    /** 容量规则（规范 v1 §B）：单个 label 盒宽上限，只用于容量估算，不是样式约束 */
+    const MAX_LABEL_BOX = 112
 
-    /** 「整宽条目」判据：同槽条目占到半行以上（半宽入口如 78px 的「检查更新」远低于此线） */
-    const FOOTER_WIDE_OCCUPANT_RATIO = 0.5
+    /** 容量规则：同行至多 COUNT_LIMIT 个占位者可保留文字，超过则全部 icon */
+    const COUNT_LIMIT = 2
+
+    /** 容量规则：相邻占位者之间预留的间距（两侧 margin 2px+2px 之和） */
+    const ROW_GAP = 4
+
+    /** 容量规则：行左右预留的边距（侧栏 inline padding 8px×2） */
+    const ROW_PADDING = 16
 
     /**
      * 行内条目是否占位。
@@ -4302,53 +4328,22 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 同槽条目是否本来就是「整宽条目」——它声明的是整行宽度，与本按钮同处一行只会互相压扁。
-     * 半宽入口（`flex:0 0 auto` + 固定窄宽）不在此列，它们本该共享一行（issue #31）。
-     *
-     * 用渲染宽度而非声明值：CSS 里声明的 `width: calc(100% + 4px)` 经 `getComputedStyle` 已
-     * 解析成像素、按 `style.width` 又读不到（类名里写的），因此这里按「实测占位 ≥ 半行」认。
-     * 被 flex 压扁的整宽条目（issue #43 实测 181px / 容器 256px）仍过线。
-     * @param {{width?: number}} entry 条目的外边距盒宽
-     * @param {number} rowWidth 行内容宽
-     * @returns {boolean}
-     */
-    function claimsFooterRow(entry, rowWidth) {
-      if (!entry || !Number.isFinite(rowWidth) || rowWidth <= 0) return false
-      return entry.width >= rowWidth * FOOTER_WIDE_OCCUPANT_RATIO
-    }
-
-    /**
-     * 行内还剩多少宽度给本按钮。
-     * @param {{rowWidth?: number, padding?: number, occupiedWidth?: number, gap?: number, itemCount?: number}} lane
-     *   `rowWidth` 行内容宽（含内边距），`padding` 行左右内边距之和，`occupiedWidth` 同槽其它
-     *   条目占位（外边距盒宽之和），`gap` 行间距，`itemCount` 行内条目总数（含本按钮）
-     * @returns {number} 可用宽度；量不到行宽（未挂载 / 零宽）返回 NaN，调用方按「维持现状」处理
-     */
-    function footerLaneAvailable({ rowWidth, padding = 0, occupiedWidth = 0, gap = 0, itemCount = 1 } = {}) {
-      if (!Number.isFinite(rowWidth)) return NaN
-      return rowWidth - padding - occupiedWidth - gap * Math.max(0, itemCount - 1)
-    }
-
-    /**
      * 以本按钮为锚点量出它所在行的事实（宿主无关：视图经 `view` 注入，测试可传假 DOM）。
      *
      * 锚点必须是本按钮自己——`[data-slot=...]` 槽出口并不是本按钮：它是 ui-renderer 的
      * `SlotOutlet`，一个 `display:contents` 外壳（条目都渲染在它内部、外壳自己没有盒子），
      * 因此向上找行时要跳过它（多级嵌套一并跳过），行内条目也要经同款展开逐层收集。
      * @param {object} button 本插件按钮元素
-     * @param {object|null} probe 完整形态宽度镜像元素（绝对定位 + hidden，仍参与布局计算）
      * @param {object} view 视图对象（默认 globalThis）：只用它的 `getComputedStyle`
-     * @returns {{row: object|null, lane: boolean, wrapped: boolean, available: number, needed: number, wideOccupant: boolean}}
-     *   `row` 宿主行元素（注入 wrap / 观测用）；`lane` 该行是横向的（纵排容器为 false）；
-     *   `wrapped` 该行当前允许换行；`available` 不换行时还能分给本按钮的宽度（量不到为 NaN）；
-     *   `wideOccupant` 同槽有「整宽条目」（见 `claimsFooterRow`）
+     * @returns {{row: object|null, lane: boolean, wrapped: boolean, count: number, rowWidth: number}}
+     *   `row` 宿主行元素（观测用）；`lane` 该行是横向的（纵排容器为 false）；`wrapped` 该行
+     *   当前允许换行（宿主或其它插件做成）；`count` 行内占位者数量（含本按钮；lane=false
+     *   时不收集，保持 0）；`rowWidth` 行可用内容宽（row.clientWidth；量不到为 NaN）
      */
-    function measureFooterLane(button, probe, view = globalThis) {
-      const facts = { row: null, lane: false, wrapped: false, available: NaN, needed: NaN, wideOccupant: false }
+    function measureFooterLane(button, view = globalThis) {
+      const facts = { row: null, lane: false, wrapped: false, count: 0, rowWidth: NaN }
       const styleOf = view && typeof view.getComputedStyle === 'function' ? view.getComputedStyle.bind(view) : null
       if (!button || styleOf === null) return facts
-      const probeRect = probe && probe.getBoundingClientRect()
-      if (probeRect && probeRect.width > 0) facts.needed = probeRect.width + FOOTER_LABEL_PADDING
       let node = button
       while (node && node.parentElement) {
         const row = node.parentElement
@@ -4363,76 +4358,48 @@ window.__ModuleLoader__.load({
         facts.lane = cs.flexDirection.startsWith('row')
         facts.wrapped = cs.flexWrap !== 'nowrap'
         if (!facts.lane) return facts
-        let occupiedWidth = 0
-        let itemCount = 1 // 本按钮自己
-        let wideOccupant = false
+        facts.rowWidth = row.clientWidth
+        let count = 1 // 本按钮自己
         const collect = (container) => {
           for (const child of container.children) {
             const childCs = styleOf(child)
             // 槽出口（display:contents）把条目摊进行里：继续展开，别把它当成一个条目
             if (childCs.display === 'contents') { collect(child); continue }
-            if (child.contains(button)) continue // 本按钮所在的条目（含包裹层）不算「其它」
+            if (child.contains(button)) continue // 含本按钮的条目（含包裹层）已在初始值里计过
             const rect = child.getBoundingClientRect()
             if (!occupiesFooterLane({ position: childCs.position, width: rect.width, height: rect.height })) continue
-            const marginBox = rect.width + (parseFloat(childCs.marginLeft) || 0) + (parseFloat(childCs.marginRight) || 0)
-            occupiedWidth += marginBox
-            itemCount += 1
-            if (claimsFooterRow({ width: marginBox }, row.clientWidth)) wideOccupant = true
+            count += 1
           }
         }
         collect(row)
-        facts.wideOccupant = wideOccupant
-        facts.available = footerLaneAvailable({
-          rowWidth: row.clientWidth,
-          padding: (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0),
-          occupiedWidth,
-          gap: parseFloat(cs.columnGap) || 0,
-          itemCount,
-        })
+        facts.count = count
         return facts
       }
       return facts
     }
 
     /**
-     * 本按钮该用哪种形态。
-     * `icon` 这一档只服务「与半宽入口抢同一行且放不下文字」：同槽有整宽条目时换行各自独占
-     * 一行（见 `needsFooterWrap`），注入 wrap 后 `wrapped` 为真、形态随之落到 `row`。
-     * @param {{rail?: boolean, lane?: boolean, wrapped?: boolean, available?: number, needed?: number}} facts
-     *   `lane` 本按钮处在一条横向 flex 行里；`wrapped` 该行当前允许换行（自己或其它插件注入）
-     * @returns {'share'|'icon'|'row'}
-     */
-    function resolveFooterSize(facts = {}) {
-      if (facts.rail === true) return 'icon'
-      if (facts.lane !== true || facts.wrapped === true) return 'row'
-      const available = Number(facts.available)
-      const needed = Number(facts.needed)
-      // 量不到（未挂载 / 非浏览器）或镜像未渲染：维持共享一行的既有形态
-      if (!Number.isFinite(available) || !Number.isFinite(needed) || needed <= 0) return 'share'
-      return available >= needed ? 'share' : 'icon'
-    }
-
-    /**
-     * 是否要把宿主行换成 `wrap`、各方各占一整行。
+     * 容量判定（规范 v1 §B 主规则）：该不该保留文字形态。输入只有占位者数量与行宽，
+     * 与本按钮当前形态无关——同槽各插件用同一规则独立求值即收敛（全有或全无）。
      *
-     * 两种情况：
-     *   ① 同槽有「整宽条目」（`claimsFooterRow`）而本按钮放不下——它本来就要占满一行，同处
-     *      一行只会互相压扁，换行后各占一行（0.10.1 起对整宽占用者的既有处理）；
-     *   ② 连 36px 图标都放不下——无论占用者是谁，本按钮都需要一行自己的位置。
-     * 放得下（`available ≥ needed`）时恒 false：不动宿主布局。
-     * 判定用「不换行时能分到多少」（available 是反事实口径），因此已在 wrap 容器里且空间
-     * 仍不足时保持 true（不来回抖），占用者消失后 available 回升即自动还原。
-     * @param {{rail?: boolean, lane?: boolean, available?: number, needed?: number, wideOccupant?: boolean}} facts
-     * @returns {boolean}
+     * 边界语义：
+     *   count<=0 → label（参考实现口径：没有占位者就没有竞争）；
+     *   count>COUNT_LIMIT → icon（与行宽无关）；
+     *   rowWidth 非有限（NaN / ±Infinity / undefined）→ icon。量不到行宽时取 icon 而非
+     *   label：真实管线里「未挂载 / 找不到行」已由 ImportButton 的 lane=false → row 分支
+     *   兜住，能走到这里的必须是已量到的横向行（clientWidth 恒有限）；仍出现非有限值说明
+     *   视图异常，icon 是安全紧凑态——不溢出行、不挤同槽条目，文字保留在 title /
+     *   aria-label。这也与参考实现 rowWidth>=required 对 NaN 为 false 的口径一致。
+     * @param {number} count 同一行内占位者数量（含本按钮）
+     * @param {number} rowWidth 行可用内容宽
+     * @returns {'label'|'icon'}
      */
-    function needsFooterWrap(facts = {}) {
-      if (facts.rail === true || facts.lane !== true) return false
-      const available = Number(facts.available)
-      if (!Number.isFinite(available)) return false
-      if (available < FOOTER_ICON_WIDTH) return true
-      const needed = Number(facts.needed)
-      if (Number.isFinite(needed) && needed > 0 && available >= needed) return false
-      return facts.wideOccupant === true
+    function resolveFooterForm(count, rowWidth) {
+      if (count <= 0) return 'label'
+      if (count > COUNT_LIMIT) return 'icon'
+      if (!Number.isFinite(rowWidth)) return 'icon'
+      const required = count * MAX_LABEL_BOX + (count - 1) * ROW_GAP + ROW_PADDING
+      return rowWidth >= required ? 'label' : 'icon'
     }
 
     /** 插件 logo（assets/import.svg）的两条路径（viewBox 0 0 1024 1024）：LogoIcon 的内联
@@ -4579,8 +4546,9 @@ window.__ModuleLoader__.load({
       };
     }
 
-    /** 触发按钮：三种形态按可用宽度自适应（量法 measureFooterLane 与判定 resolveFooterSize /
-     * needsFooterWrap 都在 lib/footer-layout.mjs，构建时原样内联进 bundle，与测试同一份）。
+    /** 触发按钮（ImportButton，entry.js）：规范 v1 的两种形态 label/icon + 容器形状 row。
+     * 量法 measureFooterLane 与容量判定 resolveFooterForm 都在 lib/footer-layout.mjs，
+     * 构建时原样内联进 bundle，与测试同一份。
      *
      * footer 槽是宿主 ui-sidebar 的一条不换行 flex 行（`.footerActions`），同槽条目之间
      * 抢这条行。此前按①选择器白名单认「占用者是谁」②按 `[data-slot=...]` 槽元素内容被裁
@@ -4590,33 +4558,26 @@ window.__ModuleLoader__.load({
      * 于是「内容被裁」恒为 false、「同槽条目」恒为 0 个，判定在生产里恒不命中
      * （#31 / #35 / #39 / #43 同一类问题的四次复发）。
      *
-     * 现在只按布局事实判定，与「占用者是谁」无关：以本按钮自己的 ref 为锚点上溯到真正的
-     * flex 行，量「还剩多少宽度给我」（available = 行内容宽 − 同槽其它条目占位 − 行间距 −
-     * 行内边距）与「完整形态需要多宽」（needed，由按钮内一个脱离文档流的隐藏镜像量出，
-     * 与按钮当前形态无关，因此判定不会自我振荡）：
-     *   share — 放得下 → `flex: 1 1 auto` 与同槽条目共享一行（issue #31 的预期行为）；
-     *   icon  — 放不下 → 36×36 圆钮（图标保留，文字进 title / aria-label），绝不截断、
-     *           不遮挡、不动宿主布局；rail（wide=false）态同款；
-     *   row   — 换行容器 / 纵排容器（issue #25）/ 找不到可共享的行 → 整宽自占一行。
-     * 唯一的宿主写操作：连 36px 图标都放不下时（同槽有不可收缩的整宽条目）才把行换成
-     * `wrap`、自己独占一行（0.10.1 起对整宽占用者的既有处理），卸载时还原；该判定用
-     * 「不换行时能分到多少」的反事实口径，因此在「已注入 wrap → 空间仍不足」之间稳定。
-     * 样式对齐设置按钮（透明底、12px 圆角、16px 图标 + 文字、悬停浅底），图标用插件 logo。
+     * 现在按容量规则判定，与「占用者是谁」无关、输入与本按钮自身形态无关：以本按钮
+     * 自己的 ref 为锚点上溯到真正的 flex 行，量占位者数量 count（含本按钮）与行宽
+     * rowWidth；required(count) = count*112 + (count-1)*4 + 16，count<=2 且
+     * rowWidth>=required → label，否则所有占位者都变 icon（全有或全无：各插件用同一
+     * 规则同一输入独立求值即收敛，不需要协商，也不写宿主 DOM——不再注入 flex-wrap）。
+     *   label — 文字形态：槽内仅 1 个占位者时 flex-grow 与设置行同宽，≥2 个时固定内容宽；
+     *   icon  — 36×36、圆角 12px、18px 图标居中（文字进 title / aria-label），绝不截断、
+     *           不遮挡、不动宿主布局；rail（wide=false）态恒同款；
+     *   row   — 只给「容器形状」：纵排容器（issue #25）/ 宿主或别人已做成换行的容器 /
+     *           找不到可共享的行 → 整宽自占一行。
+     * 样式对齐设置按钮（规范 v1 §A）：label 42px 高、padding 0 9px、gap 6px、圆角 12px、
+     * border-inline 3px transparent + background-clip: padding-box（悬停底色内退 3px）、
+     * margin 4px 2px 两态都由插件出；焦点环仅键盘焦点（:focus-visible）显示。
      */
-    /** 量「完整形态需要多宽」的隐藏镜像：脱离文档流 + visibility:hidden（仍参与布局计算）
-     * + max-content 宽，因此与按钮当前形态/宽度无关。 */
-    const FOOTER_PROBE_STYLE = {
-      position: "absolute", visibility: "hidden", pointerEvents: "none",
-      width: "max-content", display: "flex", alignItems: "center", gap: "8px",
-      fontSize: "14px", lineHeight: "22px", left: 0, top: 0,
-    };
 
     function ImportButton({ wide }) {
       const t = useTranslate();
       const rail = wide === false;
       const label = t("trigger.label");
       const buttonRef = useRef(null);
-      const probeRef = useRef(null);
       const [visible, setVisible] = useState(cachedSidebarButton);
       useEffect(() => {
         const listener = (val) => setVisible(val);
@@ -4631,43 +4592,34 @@ window.__ModuleLoader__.load({
           .catch(() => {});
         return () => { sidebarButtonListeners.delete(listener); };
       }, []);
-      // 形态：'share' / 'icon' / 'row'（判定见内联的 lib/footer-layout.mjs）。首帧按共享一行
-      // 渲染，mount 后立刻按实测宽度修正（两种形态同高，不留可见跳动）。
-      const [mode, setMode] = useState("share");
+      // 形态（规范 v1）：'label' / 'icon' / 'row'，判定见内联的 lib/footer-layout.mjs。
+      // count 是随形态一起量出的同行占位者数：label 形态的宽度伸缩依赖它（1 个占位者
+      // flex-grow 与设置行同宽、≥2 个固定内容宽），故与 mode 同入 state，等值比较覆盖
+      // 两个字段。首帧按 label 渲染，mount 后 layout effect 立刻按实测事实修正。
+      const [form, setForm] = useState({ mode: "label", count: 1 });
       // 观测面只有「本按钮 + 它所在的那条渲染行」：ResizeObserver 跟行/按钮尺寸变化
-      // （侧边栏拖宽、同槽条目增减导致的重新分配），MutationObserver 只看这条行的子树
-      // （条目挂载/卸载、宿主或其它插件改 style/class）。不再观察整个文档——那会在每次
-      // 消息流式渲染时触发强制布局。判定结果做等值比较，避免观察自身改动造成重渲染循环。
-      // 用 layout effect 而非 effect：首帧就按实测宽度落形态，不留一帧被挤压的样子。
+      // （侧边栏拖宽、同槽条目增减），MutationObserver 只看这条行的子树（条目挂载/卸载、
+      // 宿主或其它插件改 style/class）。不再观察整个文档——那会在每次消息流式渲染时触发
+      // 强制布局。判定结果做等值比较，避免观察自身改动造成重渲染循环。check 只读布局
+      // 事实、不写宿主 DOM（规范 v1 禁止为同槽平级按钮注入 flex-wrap）。
+      // 用 layout effect 而非 effect：首帧就按实测事实落形态，不留一帧被挤压的样子。
       useLayoutEffect(() => {
         const button = buttonRef.current;
         if (!button) return undefined;
         let observed = null; // 正在观测的宿主行
-        let injected = null; // 我们注入 wrap 的行（null = 未注入）
-        let restore = ""; // 注入前的 inline flex-wrap
         let ro = null;
         let mo = null;
         const check = () => {
-          const facts = measureFooterLane(button, probeRef.current);
-          const next = resolveFooterSize({ rail, ...facts });
-          // 连 36px 图标都放不下（同槽有不可收缩的整宽条目）→ 把行换成 wrap、自己独占
-          // 一行（0.10.1 起对整宽占用者的既有处理），让 footArea 高度随内容增长。判定用
-          // 「不换行时能分到多少」的反事实口径，因此在已注入 wrap 的状态下仍成立、不来回
-          // 抖；占用者消失后 available 回升即还原。只写我们自己注入的那一次，其它插件
-          // 注入的 wrap 不碰（写入 inline style 会触发 MutationObserver 再跑 check，但
-          // `injected !== facts.row` 守卫使其不重复赋值、不形成循环）。
-          if (facts.row && needsFooterWrap({ rail, ...facts })) {
-            if (injected !== facts.row) {
-              if (injected) injected.style.flexWrap = restore;
-              injected = facts.row;
-              restore = injected.style.flexWrap || "";
-              injected.style.flexWrap = "wrap";
-            }
-          } else if (injected) {
-            injected.style.flexWrap = restore;
-            injected = null;
-          }
-          setMode((prev) => (prev === next ? prev : next));
+          const facts = measureFooterLane(button);
+          // 形态映射（规范 v1 §A/B）：rail 恒 icon；纵排容器（lane=false）或宿主/别人
+          // 已做成换行的容器（wrapped=true）→ row 整宽自占一行；否则按「占位者数量 +
+          // 行宽」容量判定 label/icon（全有或全无：容量不足时所有占位者都变 icon，各插件
+          // 用同一规则同一输入独立求值即收敛，不需要协商）。
+          const mode = rail ? "icon"
+            : (!facts.lane || facts.wrapped) ? "row"
+            : resolveFooterForm(facts.count, facts.rowWidth);
+          const next = { mode, count: facts.count };
+          setForm((prev) => (prev.mode === next.mode && prev.count === next.count ? prev : next));
           if (facts.row === observed) return;
           if (ro) ro.disconnect();
           if (mo) mo.disconnect();
@@ -4694,50 +4646,56 @@ window.__ModuleLoader__.load({
           window.removeEventListener("resize", check);
           if (ro) ro.disconnect();
           if (mo) mo.disconnect();
-          if (injected) injected.style.flexWrap = restore;
         };
       }, [rail, label]);
-      // 图标形态：rail（收起）态与宽态被挤到放不下文字时同款——36×36 圆钮、单图标
-      // 18px 居中，文字保留在 title / aria-label 里（绝不截断、不遮挡、不动宿主布局）。
+      const mode = form.mode;
+      // 图标形态：rail（收起）态与容量不足时同款——36×36、圆角 12px（规范 v1：不是
+      // 50%）、单图标 18px 居中，文字保留在 title / aria-label 里（绝不截断、不遮挡、
+      // 不动宿主布局）。
       const iconOnly = mode === "icon";
-      // 视觉逐项对齐侧边栏「设置」按钮（ui-settings-general 的
-      // SettingsRoot.module.css .trigger）：宽态 height 42px、padding
-      // 0 10px 0 8px、gap 8px、圆角 12px、14px/400 lh22、overflow hidden、
-      // 16×16 图标；图标形态 36×36、圆角 50%、单图标 18px 居中。颜色/悬停走
-      // 侧边栏同一 CSS 变量（--dsw-alias-label-primary /
-      // --dsw-alias-interactive-bg-hover），明暗主题下与设置按钮一致。
+      // 视觉逐项对齐侧边栏「设置」按钮（规范 v1 §A 的宿主 token 基准）：label 形态
+      // height 42px、padding 0 9px、gap 6px、圆角 12px、400 14px/22px、16×16 图标；
+      // border-inline 3px transparent + background-clip: padding-box 让悬停底色从盒边缘
+      // 内退 3px（宿主 --dsh-sidebar-paint-inset）；margin 4px 2px 两态都由插件出
+      // （宿主 .footerActions 无 gap/padding）。颜色/悬停走侧边栏同一 CSS 变量
+      // （--dsw-alias-label-primary / --dsw-alias-interactive-bg-hover），明暗主题下与
+      // 设置按钮一致，不硬编码颜色。
       const baseStyle = {
         boxSizing: "border-box",
         display: "flex", alignItems: "center",
-        justifyContent: iconOnly ? "center" : undefined,
-        gap: iconOnly ? "0" : "8px",
-        background: "transparent", border: "none",
-        color: "var(--dsw-alias-label-primary)",
-        fontFamily: "inherit",
-        borderRadius: iconOnly ? "50%" : "12px",
-        padding: iconOnly ? "0" : "0 10px 0 8px",
+        justifyContent: iconOnly ? "center" : "flex-start",
+        gap: iconOnly ? "0" : "6px",
         height: iconOnly ? "36px" : "42px",
-        fontSize: "14px", lineHeight: "22px",
+        padding: iconOnly ? "0" : "0 9px",
+        border: 0,
+        borderInline: iconOnly ? "0" : "3px solid transparent",
+        backgroundClip: "padding-box",
+        borderRadius: "12px",
+        margin: "4px 2px",
+        background: "transparent",
+        color: "var(--dsw-alias-label-primary)",
+        fontFamily: "inherit", fontSize: "14px", fontWeight: 400, lineHeight: "22px",
         cursor: "pointer",
         overflow: "hidden",
       };
-      // 行内尺寸按形态三分派：
-      // - share：flex: 1 1 auto + width: auto + min-width: 0，与同槽其它入口（如
-      //   dsh-web-all 的「检查更新/远程访问」）共享一行、按比例分配宽度（issue #31）。
-      //   早期用 width: 100% + flex: 0 0 auto 独占整行，把同槽条目挤出 280px 侧栏被
-      //   overflow: hidden 裁剪；仅本插件一个入口时 flex-grow 仍撑满整行，视觉一致。
-      // - icon：36×36 且 flex: 0 0 auto（不收缩），同槽条目再多也压不没图标。
-      // - row：整宽自占一行——wrap 容器（tokenledger 注入或本插件注入）里各整宽条目
-      //   各自成行、order 决定堆叠，auto 宽 + grow 的条目会挤到同一行破坏堆叠；纵排
-      //   容器（issue #25）的 flex-basis 沿主轴=高度解析，grow: 1 会把按钮整高拉伸
-      //   压住同槽按钮 → 同样保持 flex: 0 0 auto + width: 100%。
+      // 行内尺寸按形态分派（规范 v1 §3.4）：
+      // - label 且槽内仅 1 个占位者：flex: 1 1 auto + max-width: 100%，与设置行同宽；
+      // - label 且 ≥2 个占位者：flex: 0 0 auto 固定内容宽，不允许 grow 吃别人的空间；
+      // - icon：36×36 且 flex: 0 0 auto（不收缩），同槽条目再多也压不没图标；
+      // - row：整宽自占一行——wrap 容器里各整宽条目各自成行、order 决定堆叠，auto 宽 +
+      //   grow 的条目会挤到同一行破坏堆叠；纵排容器（issue #25）的 flex-basis 沿主轴=
+      //   高度解析，grow: 1 会把按钮整高拉伸压住同槽按钮 → flex: 0 0 auto + 整宽。
+      //   宽度扣掉两侧 margin（2px×2）：margin 盒恰好占满行，纵排/换行容器里不产生
+      //   4px 横向溢出（规范 v1 验收：任何形态不出横向滚动条）。
       const triggerStyle = {
         ...baseStyle,
         ...(iconOnly
           ? { flex: "0 0 auto", width: FOOTER_ICON_WIDTH + "px", minWidth: FOOTER_ICON_WIDTH + "px" }
-          : mode === "share"
-            ? { flex: "1 1 auto", width: "auto", minWidth: 0 }
-            : { flex: "0 0 auto", width: "100%" }),
+          : mode === "row"
+            ? { flex: "0 0 auto", width: "calc(100% - 4px)" }
+            : form.count > 1
+              ? { flex: "0 0 auto" }
+              : { flex: "1 1 auto", maxWidth: "100%" }),
         whiteSpace: "nowrap",
       };
       const hoverBg = "var(--dsw-alias-interactive-bg-hover)";
@@ -4755,14 +4713,24 @@ window.__ModuleLoader__.load({
         },
         onMouseEnter: (e) => { e.currentTarget.style.background = hoverBg; },
         onMouseLeave: (e) => { e.currentTarget.style.background = "transparent"; },
+        // 焦点环（规范 v1：两态都要，outline 2px brand-primary / offset -2px）：内联样式
+        // 写不了 :focus-visible，改在 focus 时用 matches 判定——仅键盘焦点显环、鼠标点击
+        // 不显；blur 清除。
+        onFocus: (e) => {
+          let keyboard = false;
+          try { keyboard = e.currentTarget.matches(":focus-visible"); } catch (_) { /* 浏览器不认识 :focus-visible 伪类：不显环，等同不支持 */ }
+          if (keyboard) {
+            e.currentTarget.style.outline = "2px solid var(--dsw-alias-brand-primary)";
+            e.currentTarget.style.outlineOffset = "-2px";
+          }
+        },
+        onBlur: (e) => {
+          e.currentTarget.style.outline = "";
+          e.currentTarget.style.outlineOffset = "";
+        },
       },
         h(LogoIcon, { size: iconOnly ? 18 : 16 }),
-        !iconOnly && label,
-        // 完整形态宽度镜像：绝对定位 + hidden，但仍参与布局计算——判定用的 needed
-        // 取自它，因此与按钮当前形态无关（缩成图标后仍能算出「文字形态需要多宽」）。
-        h("span", { ref: probeRef, "aria-hidden": true, style: FOOTER_PROBE_STYLE },
-          h(LogoIcon, { size: 16 }),
-          h("span", null, label)));
+        !iconOnly && label);
     }
 
     const name = "import-claude";
@@ -4822,12 +4790,38 @@ window.__ModuleLoader__.load({
           return false;
         }
       };
+      // 斜杠命令 /import 的裸触发装饰：不带参数执行 /import（菜单点击或直接回车）时
+      // 直接打开右侧栏「导入会话」面板；带参数（/import <path>）仍走宿主导入命令。
+      // commandUi 为可选服务，旧宿主未提供时不挂载、不影响插件激活。
+      if (typeof ctx.inject === "function") {
+        ctx.inject(["commandUi"], (cmdUiCtx) => {
+          const commandUi = cmdUiCtx.get("commandUi");
+          if (!commandUi || typeof commandUi.decorate !== "function") return;
+          cmdUiCtx.effect(() => commandUi.decorate({
+            name: "import",
+            available: () => {
+              try {
+                const face = ctx.get("sidebarRight");
+                return !!(face && typeof face.openTab === "function");
+              } catch (_) {
+                // sidebarRight 暂不可用（无挂载会话或正在重载）：退回宿主 /import 用法提示
+                return false;
+              }
+            },
+            ui: {
+              kind: "action",
+              run: () => { openNativeImportTab(); },
+            },
+          }), "dsh-chat-import: /import 裸触发打开侧栏导入面板");
+        });
+      }
       // 裸 slots.register 要求槽在 apply 期已被 ui-sidebar 声明，advanced shell 下
       // 声明时序不保证先于本插件 -> fiber 抛错、renderer boot 判失败（白屏）。
       // slots.inject 挂起等声明就绪（官方 ui-cordis / dsh-community-market 同款）。
       ctx.slots.inject("sidebar.footer.action", () =>
         ctx.slots.register(
-          { name: "sidebar.footer.action", id: "chat-import", order: 0 },
+          // 规范 v1 §5：会话/数据类插件取 20–39 档，不抢第一位（原 order: 0）。
+          { name: "sidebar.footer.action", id: "chat-import", order: 20 },
           ImportButton,
         ));
       // 落点 Toast 的挂载点：官方 shell.overlay（与宿主自己的 toast 同一个槽，例如

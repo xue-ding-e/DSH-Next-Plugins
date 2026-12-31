@@ -16,7 +16,7 @@ export {
 
 // 会话事件的形状契约（读侧形状无关 / 写侧按宿主版本分流）与结构校验
 export { shapeToolResults, toolResultOf, isEnvInjectionEvent } from './shape.mjs'
-export { validateSessionEvents } from './validate.mjs'
+export { validateSessionEvents, LEGACY_SHAPE_KINDS, legacyShapeProblems } from './validate.mjs'
 
 // 预算裁剪
 export {
@@ -68,18 +68,29 @@ export {
 export { convertPiJsonl } from './pi.mjs'
 export { convertOmpJsonl } from './omp.mjs'
 export { convertOpencodeJson } from './opencode.mjs'
+export { convertOpencoworkJson, opencoworkDefaultDbPaths } from './opencowork.mjs'
 export { convertMimocodeJson } from './mimocode.mjs'
-export { convertTeleagentJson } from './teleagent.mjs'
+export {
+  convertTeleagentJson,
+  teleagentDataDir,
+  teleagentUsersDir,
+  teleagentDbPath,
+  TELEAGENT_DB_NAME,
+  TELEAGENT_USERS_DIR,
+} from './teleagent.mjs'
 export { convertTraeJson } from './trae.mjs'
+export { convertTraeCnJson } from './trae-cn.mjs'
 export { convertKilocodeJson } from './kilocode.mjs'
 export { convertZcodeJson } from './zcode.mjs'
 export { convertGrokbuildJson } from './grokbuild.mjs'
 export { convertOpenclawJson } from './openclaw.mjs'
+export { convertJcodeJson } from './jcode.mjs'
 export { convertHermesJson } from './hermes.mjs'
 export { convertKimiWire } from './kimi.mjs'
 export { convertQoderJsonl } from './qoder.mjs'
 export { convertWorkbuddyJsonl } from './workbuddy.mjs'
 export { convertCodebuddyJsonl } from './codebuddy.mjs'
+export { convertCherrystudioJsonl } from './cherrystudio.mjs'
 export { convertQwenJsonl } from './qwen.mjs'
 
 export {

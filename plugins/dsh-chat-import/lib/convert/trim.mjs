@@ -187,10 +187,6 @@ export function trimTurns(turns, budget, { anchorUserTexts = 3, summaryAllowance
     return { turns: [...logOnly, ...l1], trimmed }
   }
 
-  // L2：消息预算截断——保留开头锚点（最早 3 轮，含其 assistant 消息与工具调用）+ 压缩摘要 + 尾部消息。
-  // 尾部从末尾往回贪心，在「锚点 + 摘要预留」的剩余预算内尽量多留；锚点本身超
-  // 预算（病态小预算）时从尾部收缩锚点，保证至少留 1 轮可续聊。
-  //
   // 轻微超预算的容错（SLIGHT_OVER_BUDGET_RATIO）：源总量只比预算多一点点时（实测 249683
   // vs 247000，仅超 1.1%），整轮丢弃的代价远大于收益——一次丢掉了 140 次工具调用与 5 次
   // 用户口径确认。宿主的自动压缩会在续聊时按需接管，所以这里允许在「轻微超出」时全量保留：
@@ -199,6 +195,10 @@ export function trimTurns(turns, budget, { anchorUserTexts = 3, summaryAllowance
     trimmed.estimatedTokens = l1Estimate
     return { turns: [...logOnly, ...l1], trimmed }
   }
+
+  // L2：消息预算截断——保留开头锚点（最早 3 轮，含其 assistant 消息与工具调用）+ 压缩摘要 + 尾部消息。
+  // 尾部从末尾往回贪心，在「锚点 + 摘要预留」的剩余预算内尽量多留；锚点本身超
+  // 预算（病态小预算）时从尾部收缩锚点，保证至少留 1 轮可续聊。
   const anchorCount = Math.min(anchorUserTexts, l1.length)
   let anchor = l1.slice(0, anchorCount)
   const rest = l1.slice(anchorCount)
@@ -323,4 +323,3 @@ export function applyBudgetTrim(turns, budget) {
     || trimmed.summaryInserted
   return { turns: out, trimmed: engaged ? trimmed : null }
 }
-

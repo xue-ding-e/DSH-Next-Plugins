@@ -20,13 +20,16 @@
 //
 // convertCodexJsonl 对拼接天然安全：session_meta 的 sourceId/cwd/createdAt 都有 `!x` 守卫，
 // 第二页起的 meta 行会被整行 continue 掉；轮次由 user 消息驱动，页边界不产生新轮次。
+import { Buffer } from 'node:buffer'
+import { readFileSync } from 'node:fs'
 import { convertCodexJsonl } from '../convert/index.mjs'
 import { markTrimmedSource } from '../budget.mjs'
 import { listPersistedIds, argsFingerprint } from '../imports.mjs'
-import { loadKnownRecord, singleShortPath, combineStats } from '../import-state.mjs'
+import { loadKnownRecord, singleShortPathChecked, combineStats } from '../import-state.mjs'
+import { isZstdName, decodeZstdTextSync, readZstdPrefix, siblingZstdPath } from '../zstd.mjs'
 import {
   finalizeConvertedSession, importTranscript, previewEntry, previewEach, runImportBatch, finishConversion, commitSingle,
-  isEmptyConversion,
+  isEmptyConversion, assertTextReadLimit,
 } from '../import-core.mjs'
 
 // 文件名 → thread id：第一个 UUID 形态的段（发现层 scanCodex 的分组键同用它）
@@ -39,6 +42,58 @@ export function codexThreadIdFromName(name) {
 export function codexNameTimestamp(name) {
   const m = String(name).match(/rollout-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})-/)
   return m ? m[1] : null
+}
+
+// Codex 0.167+ 把历史 rollout 压缩成 `rollout-*.jsonl.zst`（进行中的少数会话仍是明文）。
+// 发现与导入都按同一份后缀口径收文件；压缩形态在读取层解压，页面身份不变。
+const CODEX_ROLLOUT = /^rollout-.*\.jsonl(?:\.zst)?$/i
+
+export function isCodexRolloutName(name) {
+  return CODEX_ROLLOUT.test(String(name ?? ''))
+}
+
+// 同一页的明文 / 压缩形态共用身份键：去掉 `.zst`、分隔符与大小写归一。
+export function codexPageIdentity(path) {
+  return String(path ?? '').replace(/\\/g, '/').replace(/\.zst$/i, '').toLowerCase()
+}
+
+/**
+ * 同一 rollout 页可能同时存在 `.jsonl` 与 `.jsonl.zst`（Codex 归档时的过渡态）：
+ * 只保留 mtime 较新的那份；mtime 拿不到或相同则保留先遇到的那份。不去重会让同一页
+ * 在链里出现两次、内容被重复计轮。
+ */
+export function dedupeCodexPages(files, mtimeOf = () => undefined) {
+  const best = new Map()
+  for (const file of files) {
+    const key = codexPageIdentity(file.path)
+    const prev = best.get(key)
+    if (!prev) {
+      best.set(key, file)
+      continue
+    }
+    if ((mtimeOf(file) ?? -Infinity) > (mtimeOf(prev) ?? -Infinity)) best.set(key, file)
+  }
+  return [...best.values()]
+}
+
+// 去重只在同键出现多份时才 stat（链解析的候选很少，目录导入可能有上万页）：
+// 无重复的文件不做额外 I/O。
+async function dedupeCodexPagesByStat(fs, files) {
+  const counts = new Map()
+  for (const file of files) {
+    const key = codexPageIdentity(file.path)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  const mtimes = new Map()
+  for (const file of files) {
+    if ((counts.get(codexPageIdentity(file.path)) ?? 0) < 2) continue
+    try {
+      mtimes.set(file.path, (await fs.stat(file.path))?.mtimeMs)
+    } catch {
+      // stat 拿不到（mock / 权限）：按无 mtime 处理，保留先遇到的那份
+    }
+  }
+  return dedupeCodexPages(files, (file) => mtimes.get(file.path))
 }
 
 // 分隔符无关的 dirname（宿主/mock 可能传入任意分隔符风格的路径；node:path 的
@@ -150,7 +205,7 @@ export async function resolveCodexChain(fs, filePath, { maxEntries = 200000, max
   }
 
   const pages = []
-  for (const cand of walk.out) {
+  for (const cand of await dedupeCodexPagesByStat(fs, walk.out)) {
     pages.push({
       path: cand.path,
       name: cand.name,
@@ -185,7 +240,7 @@ async function walkThreadPages(fs, dir, walk) {
       await walkThreadPages(fs, child, walk)
       continue
     }
-    if (entry.type !== 'file' || !/^rollout-.*\.jsonl$/i.test(entry.name)) continue
+    if (entry.type !== 'file' || !isCodexRolloutName(entry.name)) continue
     if (!entry.name.includes(walk.threadId)) continue
     const key = child.replace(/\\/g, '/').toLowerCase()
     if (walk.seen.has(key)) continue
@@ -198,8 +253,8 @@ async function walkThreadPages(fs, dir, walk) {
   }
 }
 
-// 递归收集 jsonl 文件；matcher 决定收哪些（链解析只要 rollout-*，目录导入收全部
-// .jsonl —— 与既有 codex 目录批量同口径）。上限防御（会话树可能很大）。
+// 递归收集 rollout 文件；matcher 决定收哪些（链解析只要 rollout-*，目录导入收全部
+// `.jsonl` / `.jsonl.zst` —— 与既有 codex 目录批量同口径）。上限防御（会话树可能很大）。
 async function collectJsonlFiles(fs, dir, out, maxFiles, matcher) {
   if (out.length >= maxFiles) return
   let entries
@@ -215,7 +270,9 @@ async function collectJsonlFiles(fs, dir, out, maxFiles, matcher) {
     if (entry.type === 'directory') {
       await collectJsonlFiles(fs, child, out, maxFiles, matcher)
     } else if (entry.type === 'file' && matcher(entry.name)) {
-      out.push({ path: child })
+      // name 必须带上：groupCodexThreads 用文件名里的 UUID 分链，只给 path 会让目录导入
+      // 的每个分页各自成链（一条会话拆成多条）
+      out.push({ path: child, name: entry.name })
     }
   }
 }
@@ -257,15 +314,49 @@ function chainGaps(pages) {
   return gaps
 }
 
+// 宿主 target → 可读进程路径（宿主 fs 没有 readBytes 时的直读回退；与 readDshText 同口径）
+function codexNodePath(ctx, target, fallback) {
+  if (typeof ctx.fs.processPath === 'function') return ctx.fs.processPath(target)
+  return (target && (target.displayPath || target.path)) || fallback
+}
+
+/**
+ * 读一页 rollout 的文本：`.jsonl.zst` 先做 zstd 解压，再交给同一个 Codex 转换器。
+ * 解压是整份同步解码，压缩后大小不代表明文大小，解出来的文本仍要过 V8 单字符串上限。
+ */
+export async function readCodexPageText(ctx, path) {
+  const target = await ctx.fs.resolve(path)
+  if (!isZstdName(path)) return ctx.fs.readText(target)
+  let bytes
+  if (typeof ctx.fs.readBytes === 'function') {
+    const info = await ctx.fs.stat(target)
+    if (!info) throw new Error('无法读取压缩会话文件：' + path)
+    bytes = await ctx.fs.readBytes(target, undefined, info.size)
+    if (!bytes) throw new Error('无法读取压缩会话文件：' + path)
+  } else {
+    bytes = readFileSync(codexNodePath(ctx, target, path))
+  }
+  const text = decodeZstdTextSync(bytes)
+  assertTextReadLimit({ type: 'file', size: Buffer.byteLength(text) }, path)
+  return text
+}
+
 // 链 → 原始转换结果（拼接各页文本，一次转换；未做预算标注 / 标题等收尾）。
 async function convertCodexChain(fs, pages, args) {
   const rootPath = pages[0].path
   const texts = []
   const stats = []
+  // 所有 stat 先于任何整读：逐页都不超限仍可能在 join 时超过 V8 的单字符串上限，
+  // 因而除单页检查外，还要把页间换行计入同一份保守字节预算。
+  let joinedSize = Math.max(0, pages.length - 1)
   for (const page of pages) {
-    texts.push(await fs.readText(page.path))
-    stats.push(await fs.stat(page.path))
+    const stat = await fs.stat(page.path)
+    stats.push(stat)
+    assertTextReadLimit(stat, page.path)
+    if (stat && Number.isFinite(stat.size)) joinedSize += stat.size
   }
+  assertTextReadLimit({ type: 'file', size: joinedSize }, rootPath)
+  for (const page of pages) texts.push(await fs.readText(page.path))
   // 拼接必须用换行分隔：各页文件不以换行结尾，直接 join 会让上一页最后一行与下一页
   // 首行（session_meta）合并成一行，JSON.parse 失败被跳过 —— 实测会静默丢掉前页最后
   // 一条 assistant 记录（turn1 变成只有 user 的空轮次）
@@ -294,8 +385,8 @@ export async function buildCodexChainConversion(fs, pages, args, { sourceLabel =
  * （即 ~/.codex/session_index.jsonl）。找不到（自定义目录、夹具）就原样返回——索引只是
  * 「有则更好」的信号，绝不因此阻塞导入。
  *
- * 只改 `out.title`（不含「来源 · 」前缀的裸话题）与已发射的 session/title 事件：finalize
- * 阶段会按同一份 out.title 重新拼「来源 · 话题」，两处口径一致。
+ * 只改 `out.title`（不含「来源 · 」前缀的裸话题）：finalize 阶段会按同一份 out.title 重新拼
+ * 「来源 · 话题」，因此面板列表、预览与落盘三处标题一致。
  */
 async function applyCodexIndexTitle(fs, out, pages) {
   if (!out || !Array.isArray(pages) || pages.length === 0) return out
@@ -338,33 +429,55 @@ async function applyCodexIndexTitle(fs, out, pages) {
 export async function importCodexChain(ctx, pages, args, { registryDir, persisted, sourceLabel = 'Codex/ChatGPT', fingerprintKeys = [] } = {}) {
   const rootPath = pages[0].path
   const fs = {
-    readText: async (p) => ctx.fs.readText(await ctx.fs.resolve(p)),
+    readText: (p) => readCodexPageText(ctx, p),
     stat: async (p) => ctx.fs.stat(await ctx.fs.resolve(p)),
   }
   // 链复合指纹只 stat 不读：链未变即跳过，不整链读文本（重导语义「源未变不重读」）
   const stats = []
   for (const page of pages) stats.push(await fs.stat(page.path))
-  const state = await loadKnownRecord(ctx, rootPath, { registryDir, persisted })
+  // 压缩形态切换（.jsonl → .jsonl.zst，Codex 归档历史会话）：同一 rollout 的两种落盘形式
+  // 共享一条 registry 记录，否则会被当成新源重复导入。命中兄弟路径的记录时沿用它的键
+  // 写入，下次重导继续按「源变化」走增量状态机，内容未变即 already-imported。
+  let state = await loadKnownRecord(ctx, rootPath, { registryDir, persisted })
+  let sourcePath = rootPath
+  if (!state.known) {
+    const sibling = siblingZstdPath(rootPath)
+    if (sibling) {
+      const alt = await loadKnownRecord(ctx, sibling, { registryDir, persisted })
+      if (alt.known) {
+        state = alt
+        sourcePath = sibling
+      }
+    }
+  }
   // fullHistory（压缩是否尊重）会改变转换产物 → 进参数指纹（pi/opencode 同款）：
   // 换值后重导走 args-changed 跳过，不静默沿用旧会话
   const fingerprint = argsFingerprint(args, fingerprintKeys)
-  const skip = singleShortPath(state.known, args, fingerprint, codexChainStat(stats))
+  const skip = await singleShortPathChecked(ctx, state.known, args, fingerprint, codexChainStat(stats), { registryDir, sourcePath })
   if (skip) return skip
 
   const { out, stat } = await convertCodexChain(fs, pages, args)
   // 落盘路径同样按 thread_name 覆盖标题（与 buildCodexChainConversion / 预览同一口径）
   await applyCodexIndexTitle(fs, out, pages)
-  await finishConversion(ctx, out, args, { sourcePath: rootPath, sourceLabel })
-  return commitSingle(ctx, out, { ...state, stat, args, fingerprint, sourcePath: rootPath, importFormat: 'codex', registryDir })
+  await finishConversion(ctx, out, args, { sourcePath, sourceLabel })
+  return commitSingle(ctx, out, { ...state, stat, args, fingerprint, sourcePath, importFormat: 'codex', registryDir })
 }
 
 // ctx.fs → 链解析所需的极小 fs 面（discovery host 与 ctx.fs 的公共子集）
 function codexFs(ctx) {
   return {
-    readText: async (p) => ctx.fs.readText(await ctx.fs.resolve(p)),
+    readText: (p) => readCodexPageText(ctx, p),
     stat: async (p) => ctx.fs.stat(await ctx.fs.resolve(p)),
     readHead: async (p, max) => {
       const t = await ctx.fs.resolve(p)
+      if (isZstdName(p)) {
+        try {
+          return await readZstdPrefix(codexNodePath(ctx, t, p), max)
+        } catch {
+          // 截断 / 畸形 zstd：按无头部处理，链诊断缺 history_base 只影响 codexChainGaps 上报
+          return null
+        }
+      }
       if (typeof ctx.fs.streamText === 'function') {
         const iter = await ctx.fs.streamText(t)
         let out = ''
@@ -375,6 +488,7 @@ function codexFs(ctx) {
         return out.slice(0, max)
       }
       try {
+        assertTextReadLimit(await ctx.fs.stat(t), p)
         return (await ctx.fs.readText(t)).slice(0, max)
       } catch {
         return null
@@ -400,6 +514,8 @@ export async function importCodexFile(ctx, target, args, { registryDir, persiste
   if (!chain) {
     return importTranscript(ctx, target, args, convertCodexJsonl, {
       registryDir, persisted, fingerprintKeys,
+      // 压缩文件不走 ctx.fs.readText（会把 zstd 字节当 UTF-8）
+      readText: (c, t) => readCodexPageText(c, (t && (t.displayPath || t.path)) || t),
       sourceLabel: sourceLabel || 'Codex/ChatGPT', importFormat: 'codex',
     })
   }
@@ -424,8 +540,9 @@ export async function previewCodexFile(ctx, target, args, { sourceLabel = 'Codex
   const sourcePath = target.displayPath || ctx.fs.processPath(target)
   const chain = await resolveCodexChain(codexFs(ctx), sourcePath)
   if (!chain) {
+    assertTextReadLimit(await ctx.fs.stat(target), sourcePath)
     const out = finalizeConvertedSession(
-      markTrimmedSource(convertCodexJsonl(await ctx.fs.readText(await ctx.fs.resolve(sourcePath)), { ...args, sourcePath }), args),
+      markTrimmedSource(convertCodexJsonl(await readCodexPageText(ctx, sourcePath), { ...args, sourcePath }), args),
       args,
       sourceLabel,
     )
@@ -446,9 +563,10 @@ export async function previewCodexDirectory(ctx, dirTarget, args, { sourceLabel 
   }, { pathOf: ([, pages]) => pages[0].path })
 }
 
-// 收集目录树下全部 rollout 文件（字符串路径；与既有 codex 目录批量同口径收 .jsonl）
+// 收集目录树下全部 rollout 文件（字符串路径；收 `.jsonl` 与压缩的 `.jsonl.zst`）。
+// 同一页的两种形态只留较新的一份（Codex 归档过渡态，见 dedupeCodexPages）。
 async function collectAllRollouts(ctx, dirPath) {
   const out = []
-  await collectJsonlFiles(codexFs(ctx), dirPath, out, 4096, (name) => /\.jsonl$/i.test(name))
-  return out
+  await collectJsonlFiles(codexFs(ctx), dirPath, out, 4096, (name) => /\.jsonl(?:\.zst)?$/i.test(name))
+  return dedupeCodexPagesByStat(codexFs(ctx), out)
 }

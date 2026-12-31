@@ -276,7 +276,7 @@
     },
     {
       "name": "dsh-chat-import",
-      "version": "0.26.4-fix.2",
+      "version": "0.27.3-fix.1",
       "status": "static-interfaces-matched-runtime-unverified",
       "host": {
         "requiredServices": [
@@ -296,9 +296,10 @@
           "attachments"
         ],
         "calls": [
+          "sessionData.create / agents.createFromData / agents.create with seed/setup",
           "sessionPersistence.list/open/create",
           "SessionHandle.read/append/flush/close",
-          "agents.create with seed/setup",
+          "Session.append + flush on live Sessions",
           "defineTool/tools.register",
           "webServer.register",
           "settings.describe/update/configure"
@@ -333,7 +334,7 @@
       "requirements": [
         "fzstd runtime dependency",
         "Current native Session format is 4; V3/V4 conversion and replay still need a real isolated profile.",
-        "Incremental import requires an unloaded conversation; live Agent ownership is refused."
+        "Incremental import appends to live Sessions through Session.append and flush, or to cold Sessions through a sessionPersistence write handle; older direct-append hosts remain supported."
       ],
       "runtimeUnverified": [
         "New-session import and resume against real profile persistence",
@@ -396,14 +397,14 @@
         "constrainedByDshRanges": true
       },
       "artifacts": {
-        "manifestSha256": "ac2ba06b375c22efff7f6281f9c5cffc311f7752f1b5c282e54bc24e8a9ea3dc",
-        "runtimeJavaScriptFiles": 156,
-        "runtimeTreeSha256": "60fadd78d28c0f750a52a6658f301c32e8f8345026ddcb6afc97ddecc40f40b7",
+        "manifestSha256": "96c83fc8b36387c6f77eed9a1c4221ac3a21a36c27d09969ab011bd2b186fbc7",
+        "runtimeJavaScriptFiles": 169,
+        "runtimeTreeSha256": "edd5d27bd43621285fd9de340cdc48b59b0fbe5f51d519ca86709df9f0561c55",
         "hostEntrypoint": "./lib/index.mjs",
-        "hostEntrypointSha256": "8ad03143204298454d1c4e6bd46487682d31e183f71a29eb8d2f3a8325cf59e1",
+        "hostEntrypointSha256": "3f7c42edf48ca000c9d94082ed5ce3b251591463898971123c9c66acc1c7170a",
         "runtimeTreeHashAlgorithm": "sha256 over codepoint-sorted package-relative-path LF file-sha256 LF pairs; JavaScript only"
       },
-      "runtimeVerification": "not-run",
+      "runtimeVerification": "plugin-activated-on-0.4.0-alpha.2; import-operation-not-exercised",
       "namedHostExports": [
         {
           "module": "@deepseek-ai/dsh-tools",
